@@ -249,7 +249,10 @@ public class FindingClosureTest extends TestCase {
         completeAction(actionId);
 
         // I obtain independent verification.
-        verifyFinding("Verified");
+        String reviewResult = verifyFinding("Verified");
+
+        assertTrue(reviewResult.contains(
+                "Decision: Verified"));
 
         // I close the finding with written reasons.
         String result = closeFinding();
@@ -453,7 +456,155 @@ public class FindingClosureTest extends TestCase {
     }
 
     // ========================================================
-    // 12. INSERTING MY FICTIONAL EMPLOYEES
+    // 12. PREVENTING NEW ACTIONS AFTER VERIFICATION
+    // ========================================================
+
+    public void testCannotAddActionAfterVerification()
+            throws Exception {
+
+        // I register the original corrective action.
+        int actionId = createAction();
+
+        // I complete the action and record evidence.
+        completeAction(actionId);
+
+        // I obtain independent verification.
+        String reviewResult = verifyFinding("Verified");
+
+        assertTrue(reviewResult.contains(
+                "Decision: Verified"));
+
+        // I attempt to add new corrective work
+        // after an independent reviewer has approved it.
+        String result = actionService.registerAction(
+                FINDING_ID,
+                "Perform additional account recovery testing",
+                ASSIGNEE_ID,
+                futureDate()
+        );
+
+        // I expect BankGuard to reject the new action.
+        assertEquals(
+                "Remediation action was not registered.",
+                result
+        );
+
+        // I confirm that only the original action exists.
+        assertEquals(
+                1,
+                actionService.getActionsByFinding(FINDING_ID)
+                        .size()
+        );
+
+        // I confirm the finding remains open
+        // until a formal closure decision is recorded.
+        assertEquals("Open", getFindingStatus());
+
+        assertEquals(0, getClosureCount());
+    }
+
+    // ========================================================
+    // 13. PREVENTING NEW ACTIONS AFTER FINDING CLOSURE
+    // ========================================================
+
+    public void testCannotAddActionAfterClosure()
+            throws Exception {
+
+        // I register and complete corrective work.
+        int actionId = createAction();
+
+        completeAction(actionId);
+
+        // I obtain independent verification.
+        String reviewResult = verifyFinding("Verified");
+
+        assertTrue(reviewResult.contains(
+                "Decision: Verified"));
+
+        // I formally close the finding.
+        String closureResult = closeFinding();
+
+        assertTrue(closureResult.contains(
+                "Finding closed successfully"));
+
+        // I attempt to register new corrective work
+        // against an already closed finding.
+        String result = actionService.registerAction(
+                FINDING_ID,
+                "Additional corrective action",
+                ASSIGNEE_ID,
+                futureDate()
+        );
+
+        // I expect the registration to be rejected.
+        assertEquals(
+                "Remediation action was not registered.",
+                result
+        );
+
+        // I confirm the finding is still closed.
+        assertEquals("Closed", getFindingStatus());
+
+        // I confirm that no extra action was saved.
+        assertEquals(
+                1,
+                actionService.getActionsByFinding(FINDING_ID)
+                        .size()
+        );
+
+        // I preserve exactly one formal closure record.
+        assertEquals(1, getClosureCount());
+    }
+
+    // ========================================================
+    // 14. ALLOWING FURTHER WORK AFTER REJECTED VERIFICATION
+    // ========================================================
+
+    public void testCanAddActionAfterRejectedVerification()
+            throws Exception {
+
+        // I register the original corrective action.
+        int actionId = createAction();
+
+        completeAction(actionId);
+
+        // I record the reviewer's rejection.
+        String reviewResult = verifyFinding("Rejected");
+
+        assertTrue(reviewResult.contains(
+                "Decision: Rejected"));
+
+        // I assign further corrective work because
+        // the first remediation was not approved.
+        String result = actionService.registerAction(
+                FINDING_ID,
+                "Address weaknesses identified during review",
+                ASSIGNEE_ID,
+                futureDate()
+        );
+
+        // I expect additional remediation to be allowed.
+        assertEquals(
+                "Remediation action registered successfully!",
+                result
+        );
+
+        // I confirm two corrective actions now exist.
+        assertEquals(
+                2,
+                actionService.getActionsByFinding(FINDING_ID)
+                        .size()
+        );
+
+        // I confirm the finding remains open.
+        assertEquals("Open", getFindingStatus());
+
+        // I confirm no formal closure was recorded.
+        assertEquals(0, getClosureCount());
+    }
+
+    // ========================================================
+    // 15. INSERTING MY FICTIONAL EMPLOYEES
     // ========================================================
 
     private void insertEmployee(
@@ -471,7 +622,7 @@ public class FindingClosureTest extends TestCase {
     }
 
     // ========================================================
-    // 13. CREATING A CORRECTIVE ACTION
+    // 16. CREATING A CORRECTIVE ACTION
     // ========================================================
 
     private int createAction() throws Exception {
@@ -494,7 +645,7 @@ public class FindingClosureTest extends TestCase {
     }
 
     // ========================================================
-    // 14. COMPLETING MY CORRECTIVE ACTION
+    // 17. COMPLETING MY CORRECTIVE ACTION
     // ========================================================
 
     private void completeAction(int actionId) {
@@ -510,7 +661,7 @@ public class FindingClosureTest extends TestCase {
     }
 
     // ========================================================
-    // 15. RECORDING AN INDEPENDENT VERIFICATION
+    // 18. RECORDING AN INDEPENDENT VERIFICATION
     // ========================================================
 
     private String verifyFinding(String decision) {
@@ -525,7 +676,7 @@ public class FindingClosureTest extends TestCase {
     }
 
     // ========================================================
-    // 16. RECORDING A FORMAL CLOSURE DECISION
+    // 19. RECORDING A FORMAL CLOSURE DECISION
     // ========================================================
 
     private String closeFinding() {
@@ -539,7 +690,7 @@ public class FindingClosureTest extends TestCase {
     }
 
     // ========================================================
-    // 17. CHECKING THE SAVED FINDING STATUS
+    // 20. CHECKING THE SAVED FINDING STATUS
     // ========================================================
 
     private String getFindingStatus() throws Exception {
@@ -562,7 +713,7 @@ public class FindingClosureTest extends TestCase {
     }
 
     // ========================================================
-    // 18. COUNTING FORMAL CLOSURE RECORDS
+    // 21. COUNTING FORMAL CLOSURE RECORDS
     // ========================================================
 
     private int getClosureCount() throws Exception {
@@ -585,7 +736,7 @@ public class FindingClosureTest extends TestCase {
     }
 
     // ========================================================
-    // 19. CHECKING THE CLOSURE VERIFICATION
+    // 22. CHECKING THE CLOSURE VERIFICATION
     // ========================================================
 
     private String getClosureVerificationDecision()
@@ -614,7 +765,7 @@ public class FindingClosureTest extends TestCase {
     }
 
     // ========================================================
-    // 20. CHECKING THE EMPLOYEE WHO CLOSED THE FINDING
+    // 23. CHECKING THE EMPLOYEE WHO CLOSED THE FINDING
     // ========================================================
 
     private int getClosureEmployeeId()
@@ -641,7 +792,7 @@ public class FindingClosureTest extends TestCase {
     }
 
     // ========================================================
-    // 21. PREPARING A FUTURE DEADLINE
+    // 24. PREPARING A FUTURE DEADLINE
     // ========================================================
 
     private String futureDate() {

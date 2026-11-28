@@ -56,8 +56,8 @@ public class RemediationActionRepository {
 
         // ========== INITIALISATION ==========
 
-        sql = "SELECT 1 FROM grc_findings " +
-              "WHERE finding_id = ?";
+        sql = "SELECT 1 FROM grc_findings "
+                + "WHERE finding_id = ?";
 
         exists = false;
 
@@ -106,12 +106,21 @@ public class RemediationActionRepository {
 
         // ========== PROCESSING ==========
 
-        // I use a prepared statement to safely save
-        // the corrective action in my SQLite database.
+        // I use a prepared statement to save corrective work.
+        //
+        // My SQL now checks that:
+        // 1. The finding exists.
+        // 2. The finding is not closed.
+        // 3. No successful independent verification exists.
+        //
+        // I perform these checks inside the INSERT statement
+        // so registration is rejected when a condition fails.
 
         try (Connection conn = DatabaseManager.connect();
              PreparedStatement stmt =
                      conn.prepareStatement(sql)) {
+
+            // ========== REGISTER ACTION DETAILS ==========
 
             // I identify the finding being addressed.
             stmt.setInt(1, findingId);
@@ -119,13 +128,26 @@ public class RemediationActionRepository {
             // I describe the corrective action.
             stmt.setString(2, description);
 
-            // I assign a registered employee.
+            // I assign corrective work to an employee.
             stmt.setInt(3, assignedTo);
 
             // I record the expected completion date.
             stmt.setString(4, dueDate);
 
-            // I save the corrective action.
+            // ========== GOVERNANCE VALIDATION ==========
+
+            // I confirm the finding is still open
+            // for remediation registration.
+            stmt.setInt(5, findingId);
+
+            // I prevent new corrective actions after
+            // a successful independent verification.
+            stmt.setInt(6, findingId);
+
+            // ========== SAVE ==========
+
+            // If the finding is closed or verified,
+            // my SQL inserts zero records.
             rowsInserted = stmt.executeUpdate();
         }
 
@@ -212,34 +234,33 @@ public class RemediationActionRepository {
         // ========== INITIALISATION ==========
 
         // I load the SQL instruction used to
-        // mark a corrective action as completed.
-
+        // mark corrective work as completed.
         sql = SqlLoader.loadSql(COMPLETE_ACTION_FILE);
 
         rowsUpdated = 0;
 
         // ========== PROCESSING ==========
 
-        // I use one SQL UPDATE to save the completion
-        // status and its evidence reference together.
+        // I update the completion status and evidence
+        // reference together in one SQL statement.
 
         try (Connection conn = DatabaseManager.connect();
              PreparedStatement stmt =
                      conn.prepareStatement(sql)) {
 
-            // I record the reference to evidence
-            // supporting the completed corrective work.
+            // I record supporting evidence for the
+            // corrective work reported as completed.
             stmt.setString(1, evidenceReference);
 
             // I identify the action being completed.
             stmt.setInt(2, actionId);
 
-            // I check that the supplied employee ID
-            // matches the employee assigned to the action.
+            // I check that the reported employee
+            // is assigned to this action.
             stmt.setInt(3, actingEmployeeId);
 
-            // I update the action only if all the
-            // conditions in my SQL instruction pass.
+            // I update the action only if all
+            // database conditions are satisfied.
             rowsUpdated = stmt.executeUpdate();
         }
 
