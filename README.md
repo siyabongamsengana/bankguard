@@ -1,5 +1,5 @@
 # BankGuard
-### AI-Assisted Banking GRC & Business Analysis Learning Platform
+### Banking GRC & Business Analysis Learning Platform
 
 **Version:** 1.3 — Management Reporting  
 **Status:** Active Development  
