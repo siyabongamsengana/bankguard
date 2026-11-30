@@ -1,7 +1,7 @@
 # BankGuard local web verification
 
 Verified on 30 November 2026 with Java 17, Maven 3.9.12 and Chromium.
-The tests used disposable SQLite databases.
+The development-branch run used disposable SQLite databases. A seeded database created by the baseline code at `9bad024` was copied and upgraded twice. Both SQLite integrity checks passed, the legacy project and task survived, and the original file retained its SHA-256 checksum.
 
 | Check | Result |
 | --- | --- |
@@ -15,7 +15,7 @@ The tests used disposable SQLite databases.
 | Project privacy | Cross-account reads and updates were denied; explicit summary sharing and revocation passed; reports remained owner-only |
 | GRC workflow | Risk, control, assessment, evidence, review, finding, remediation, independent verification and closure passed; premature approval and closure were rejected |
 | CRO reporting | Empty and populated views, authorised access, risk ownership and denial of administrator access passed |
-| PDF export | Chromium download, saved fields, original embedded logo and page numbers passed; text was independently extracted with Poppler; Java tests checked long reports and escaping |
+| PDF export | Chromium download, saved fields, byte-for-byte original embedded logo and page numbers passed; text was independently extracted with Poppler; Java tests checked long reports and escaping |
 | Frontend | Mobile navigation, keyboard focus and reduced-motion preference passed the Chromium smoke check |
 
 The first HTTP run exposed an imported fixture that started the test server

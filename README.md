@@ -457,7 +457,7 @@ This requirement was translated into validation rules, database operations and a
 ### Clone the Repository
 
 ```bash
-git clone https://github.com/siyabongamsengana/bankguard.git
+git clone --branch codex/bankguard-web-development https://github.com/siyabongamsengana/bankguard.git
 ```
 
 ### Enter the Project
@@ -484,8 +484,27 @@ Run the `com.bankguard.App` main class.
 
 ### Run the Web Application
 
-See [Start BankGuard locally](START_WEB_APP.md) for browser onboarding, the
-command-line launcher, database setup and Chromium acceptance tests.
+From the project root, compile the web application and copy its runtime dependencies:
+
+```sh
+mvn compile org.apache.maven.plugins:maven-dependency-plugin:3.9.0:copy-dependencies -DincludeScope=runtime
+java -cp "target/classes:target/dependency/*" com.bankguard.web.WebApp
+```
+
+On Windows PowerShell, use `target/classes;target/dependency/*` as the quoted
+classpath. Open <http://127.0.0.1:8080> and create the first administrator on a
+fresh database. Back up any existing SQLite database before starting the upgrade.
+See [Start BankGuard locally](START_WEB_APP.md) for database and browser-test setup.
+
+### Verification on the development branch
+
+On 30 November 2026, all 128 Maven tests passed with Java 17. Chromium acceptance
+covered browser onboarding, login and logout, project and task progress,
+the IT risk assignment, portfolio selection, the GRC workflow, CRO reporting,
+and access denials across roles and project owners. The PDF download contained
+the original BankGuard logo bytes, and Poppler extracted the expected text and
+page numbering. A disposable copy of a database created by `main` passed two
+consecutive upgrades and SQLite integrity and foreign-key checks.
 
 See [release notes](docs/web-integration-release.md) and the
 [verification report](docs/web-integration-verification.md) for tested scope
@@ -493,7 +512,7 @@ and remaining limitations.
 
 ---
 
-## 14. Current Limitations
+## 13. Current Limitations
 
 BankGuard remains an educational prototype.
 
@@ -511,7 +530,7 @@ BankGuard must not be treated as production-ready financial services software.
 
 ---
 
-## 15. My Involvement and AI Assistance
+## 14. My Involvement and AI Assistance
 
 BankGuard is an **AI-assisted development project**.
 
@@ -535,7 +554,7 @@ I welcome constructive feedback from professionals working in banking GRC, techn
 
 ---
 
-## 16. Disclaimer
+## 15. Disclaimer
 
 BankGuard is an independent educational and portfolio project.
 

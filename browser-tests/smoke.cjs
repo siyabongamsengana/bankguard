@@ -163,6 +163,8 @@ async function run() {
     const pdf = await download;
     assert.equal(pdf.suggestedFilename(), 'BankGuard-Project-1.pdf');
     const report = await readFile(await pdf.path());
+    const logo = await readFile(join(root, 'src/main/resources/web/bankguard-brand.jpg'));
+    assert.ok(report.includes(logo), 'The downloaded PDF embeds the original BankGuard JPEG');
     assert.equal(report.subarray(0, 5).toString(), '%PDF-');
     assert.match(report.toString('latin1'), /SIMULATED-RECORD-001/);
     assert.match(report.toString('latin1'), /\/Logo/);
