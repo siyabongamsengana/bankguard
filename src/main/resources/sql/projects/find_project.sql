@@ -8,4 +8,5 @@
 
 SELECT project_id
 FROM grc_projects
-WHERE project_id = ?;
+WHERE project_id = ?
+  AND (owner_account_id = ? OR (? AND owner_account_id IS NULL));

@@ -44,7 +44,7 @@ public class GrcProjectRepository {
     public int createProject(
             String projectName,
             String description,
-            String category)
+            String category, Integer accountId)
             throws SQLException, IOException {
 
         // ========== DECLARATIONS ==========
@@ -68,6 +68,7 @@ public class GrcProjectRepository {
             stmt.setString(1, projectName);
             stmt.setString(2, description);
             stmt.setString(3, category);
+            stmt.setObject(4, accountId);
 
             // I save the project in SQLite.
             rowsInserted = stmt.executeUpdate();
@@ -82,7 +83,7 @@ public class GrcProjectRepository {
     // 3. VIEWING ALL GRC PROJECTS
     // ========================================================
 
-    public List<GrcProject> findAllProjects()
+    public List<GrcProject> findAllProjects(int accountId, boolean includeLegacy)
             throws SQLException, IOException {
 
         // ========== DECLARATIONS ==========
@@ -99,23 +100,26 @@ public class GrcProjectRepository {
 
         try (Connection conn = DatabaseManager.connect();
              PreparedStatement stmt =
-                     conn.prepareStatement(sql);
-             ResultSet results = stmt.executeQuery()) {
+                     conn.prepareStatement(sql)) {
+            stmt.setInt(1, accountId);
+            stmt.setBoolean(2, includeLegacy);
+            try (ResultSet results = stmt.executeQuery()) {
 
-            while (results.next()) {
+                while (results.next()) {
 
-                // I convert each database row into
-                // a GrcProject object.
-                GrcProject project = new GrcProject(
-                        results.getInt("project_id"),
-                        results.getString("project_name"),
-                        results.getString("description"),
-                        results.getString("category"),
-                        results.getString("status"),
-                        results.getString("created_at")
-                );
+                    // I convert each database row into
+                    // a GrcProject object.
+                    GrcProject project = new GrcProject(
+                            results.getInt("project_id"),
+                            results.getString("project_name"),
+                            results.getString("description"),
+                            results.getString("category"),
+                            results.getString("status"),
+                            results.getString("created_at")
+                    );
 
-                projects.add(project);
+                    projects.add(project);
+                }
             }
         }
 
@@ -128,7 +132,7 @@ public class GrcProjectRepository {
     // 4. CHECKING WHETHER A PROJECT EXISTS
     // ========================================================
 
-    public boolean projectExists(int projectId)
+    public boolean projectExists(int projectId, int accountId, boolean includeLegacy)
             throws SQLException, IOException {
 
         // ========== DECLARATIONS ==========
@@ -149,6 +153,8 @@ public class GrcProjectRepository {
 
             // I search for the selected project ID.
             stmt.setInt(1, projectId);
+            stmt.setInt(2, accountId);
+            stmt.setBoolean(3, includeLegacy);
 
             try (ResultSet results = stmt.executeQuery()) {
 

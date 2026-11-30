@@ -100,7 +100,8 @@ public final class AuthorizationService {
         permissions.put(
                 SecurityRole.INTERNAL_AUDITOR,
                 EnumSet.of(
-                        Permission.VIEW_GRC_RECORDS
+                        Permission.VIEW_GRC_RECORDS,
+                        Permission.VIEW_GRC_AUDIT
                 )
         );
 

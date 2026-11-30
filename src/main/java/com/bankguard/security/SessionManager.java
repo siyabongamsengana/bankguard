@@ -16,6 +16,7 @@ import com.bankguard.service.LoginService;
 import java.sql.SQLException;
 
 // I track when sessions start and expire.
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 
@@ -40,6 +41,7 @@ public final class SessionManager {
 
     // I use secure randomness for session identifiers.
     private final SecureRandom random;
+    private final Clock clock;
 
     // I verify usernames and passwords through
     // the existing BankGuard login service.
@@ -111,6 +113,11 @@ public final class SessionManager {
     // ========================================================
 
     public SessionManager() {
+        this(Clock.systemUTC());
+    }
+
+    SessionManager(Clock clock) {
+        this.clock = java.util.Objects.requireNonNull(clock);
 
         // ========== INITIALISATION ==========
 
@@ -234,7 +241,7 @@ public final class SessionManager {
 
         // ========== INITIALISATION ==========
 
-        now = Instant.now();
+        now = clock.instant();
 
         // I bind the session to the current database
         // version so later changes can invalidate it.
@@ -288,7 +295,7 @@ public final class SessionManager {
 
         // I update the activity time only after
         // completing all session security checks.
-        activeSession.lastActivity = Instant.now();
+        activeSession.lastActivity = clock.instant();
 
         // ========== OUTPUT ==========
 
@@ -338,7 +345,7 @@ public final class SessionManager {
 
         // ========== INITIALISATION ==========
 
-        now = Instant.now();
+        now = clock.instant();
 
         // I calculate the time since the last activity.
         idleTime = Duration.between(

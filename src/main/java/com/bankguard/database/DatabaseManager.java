@@ -329,6 +329,18 @@ public class DatabaseManager {
     // 14. PREPARING MY DATABASE
     // ========================================================
 
+    private static synchronized void ensureProjectOwnership(Connection conn)
+            throws SQLException, IOException {
+        try (Statement statement = conn.createStatement();
+             ResultSet columns = statement.executeQuery(
+                     "SELECT 1 FROM pragma_table_info('grc_projects') WHERE name = 'owner_account_id'")) {
+            if (columns.next()) {
+                return;
+            }
+        }
+        executeSqlFile(conn, "/sql/migrations/v015_project_ownership.sql");
+    }
+
     public boolean createTables() {
 
         // ========== DECLARATIONS ==========
@@ -369,6 +381,9 @@ public class DatabaseManager {
             // NEW v1.4:
             // I create my authentication tables.
             ensureAuthenticationTables(conn);
+            ensureProjectOwnership(conn);
+            executeSqlFile(conn, "/sql/migrations/v016_project_work.sql");
+            executeSqlFile(conn, "/sql/migrations/v017_project_members.sql");
 
             // I preserve my original fictional employee.
             addUserSql = SqlLoader.loadSql(ADD_USER_FILE);

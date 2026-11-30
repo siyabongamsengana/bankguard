@@ -31,12 +31,18 @@ public class ProjectTaskService {
     private final ProjectTaskRepository taskRepository;
     private final GrcProjectRepository projectRepository;
     private final AuthorizationService authorization;
+    private final SessionManager sessions;
+    private final boolean personalWorkspace;
 
     // ========================================================
     // 2. INITIALISATION
     // ========================================================
 
     public ProjectTaskService(SessionManager sessions) {
+        this(sessions, false);
+    }
+
+    public ProjectTaskService(SessionManager sessions, boolean personalWorkspace) {
 
         // ========== VALIDATION ==========
 
@@ -51,6 +57,8 @@ public class ProjectTaskService {
         taskRepository = new ProjectTaskRepository();
         projectRepository = new GrcProjectRepository();
         authorization = new AuthorizationService(sessions);
+        this.sessions = sessions;
+        this.personalWorkspace = personalWorkspace;
     }
 
     @Deprecated
@@ -61,6 +69,8 @@ public class ProjectTaskService {
         taskRepository = new ProjectTaskRepository();
         projectRepository = new GrcProjectRepository();
         authorization = null;
+        sessions = null;
+        personalWorkspace = false;
     }
 
     // ========================================================
@@ -75,7 +85,18 @@ public class ProjectTaskService {
             );
         }
 
-        authorization.requirePermission(permission);
+        if (!personalWorkspace) {
+            authorization.requirePermission(permission);
+        }
+        accountId();
+    }
+
+    private int accountId() {
+        SessionManager.Identity identity = sessions == null ? null : sessions.currentIdentity();
+        if (identity == null) {
+            throw new SecurityException("Authentication required.");
+        }
+        return identity.accountId();
     }
 
     // ========================================================
@@ -114,7 +135,7 @@ public class ProjectTaskService {
         try {
 
             // I check that the project exists.
-            if (!projectRepository.projectExists(projectId)) {
+            if (!projectRepository.projectExists(projectId, accountId(), !personalWorkspace)) {
 
                 return "Project not found. Create the project first.";
             }
@@ -160,6 +181,9 @@ public class ProjectTaskService {
 
         // ========== OUTPUT ==========
 
+        if (!projectRepository.projectExists(projectId, accountId(), !personalWorkspace)) {
+            return List.of();
+        }
         return taskRepository.findTasksByProject(projectId);
     }
 
@@ -214,7 +238,7 @@ public class ProjectTaskService {
 
         try {
 
-            if (!projectRepository.projectExists(projectId)) {
+            if (!projectRepository.projectExists(projectId, accountId(), !personalWorkspace)) {
                 return "Project not found.";
             }
 
@@ -254,7 +278,7 @@ public class ProjectTaskService {
             );
         }
 
-        if (!projectRepository.projectExists(projectId)) {
+        if (!projectRepository.projectExists(projectId, accountId(), !personalWorkspace)) {
 
             throw new IllegalArgumentException(
                     "Project not found."

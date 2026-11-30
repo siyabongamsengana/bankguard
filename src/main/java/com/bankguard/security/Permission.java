@@ -10,6 +10,7 @@ package com.bankguard.security;
 public enum Permission {
 
     VIEW_GRC_RECORDS,
+    VIEW_GRC_AUDIT,
 
     REGISTER_RISK,
     RECORD_ASSESSMENT,
