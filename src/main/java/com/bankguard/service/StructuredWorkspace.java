@@ -1,0 +1,499 @@
+package com.bankguard.service;
+
+import com.bankguard.database.DatabaseManager;
+import com.bankguard.security.SessionManager;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+public final class StructuredWorkspace {
+    public static final List<String> REGISTERS = List.of("scope", "risk", "control", "assessment",
+            "evidence", "finding", "remediation", "decision");
+    public static final int PAGE_SIZE = 25;
+    private final SessionManager session;
+
+    public StructuredWorkspace(SessionManager session) {
+        this.session = session;
+    }
+
+    public record Entry(int id, String kind, String reference, String title, String narrative,
+                        String owner, String requirement, String due, String status, String severity,
+                        Integer likelihood, Integer impact, Integer residualLikelihood,
+                        Integer residualImpact, int revision, String updated) {
+        public Integer inherentScore() { return likelihood == null ? null : likelihood * impact; }
+        public Integer residualScore() { return residualLikelihood == null ? null : residualLikelihood * residualImpact; }
+    }
+    public record Detail(Entry entry, List<Entry> links, List<Entry> backlinks, Map<String,String> fields) {}
+    public record Field(String key, String label) {}
+    public record Response(int stage, int record, String text, String feedback, String date) {}
+    public record Event(int record, int revision, String snapshot, String date, String actor) {}
+    public record Info(String name, String category, String status, String owner, String created,
+                       Map<String, Integer> totals, int overdue, int openFindings, int highRisks, int pendingEvidence) {}
+
+    public static List<Field> fields(String kind) {
+        return switch (kind) {
+            case "scope" -> List.of(new Field("organisation","Organisation"), new Field("boundary","Systems and boundaries"),
+                    new Field("exclusions","Exclusions"), new Field("stakeholders","Stakeholders"), new Field("framework","Framework"));
+            case "finding" -> List.of(new Field("systems","Affected systems"), new Field("observation","Observation"),
+                    new Field("expected","Expected condition"), new Field("actual","Actual condition"),
+                    new Field("root_cause","Root cause"), new Field("business_impact","Business impact"),
+                    new Field("treatment","Recommended treatment"));
+            case "evidence" -> List.of(new Field("source","Source"), new Field("type","Evidence type"),
+                    new Field("collected","Date collected"), new Field("period","Period covered"),
+                    new Field("supplier","Evidence supplier"), new Field("review_notes","Review notes"),
+                    new Field("citation","File reference or citation"));
+            case "risk" -> List.of(new Field("process","Business process and assets"), new Field("threat","Threat and vulnerability"),
+                    new Field("appetite","Risk appetite reference"), new Field("treatment","Proposed treatment and rationale"),
+                    new Field("residual_basis","Basis for residual assessment"));
+            case "control" -> List.of(new Field("objective","Control objective"), new Field("frequency","Frequency"),
+                    new Field("procedure","Expected procedure"), new Field("evidence","Evidence needed"));
+            case "assessment" -> List.of(new Field("period","Assessment period"), new Field("method","Test method"),
+                    new Field("sample","Population and sample selection"), new Field("expected","Expected result"),
+                    new Field("actual","Actual result and exceptions"), new Field("conclusion","Conclusion rationale"));
+            case "remediation" -> List.of(new Field("priority","Priority"), new Field("progress","Implementation progress"),
+                    new Field("extension","Deadline extension and justification"), new Field("verification","Verification needed"));
+            case "decision" -> List.of(new Field("maker","Reported decision maker"), new Field("decision","Decision or escalation"),
+                    new Field("conditions","Conditions and evidence"), new Field("review_date","Review or expiry date"));
+            default -> List.of();
+        };
+    }
+
+    private int actor() {
+        var identity = session.currentIdentity();
+        if (identity == null) throw new SecurityException("Login required");
+        return identity.accountId();
+    }
+
+    private static String ownership(Connection db, int project, int account) throws SQLException {
+        try (var query = db.prepareStatement("SELECT project_name FROM grc_projects WHERE project_id=? AND owner_account_id=?")) {
+            query.setInt(1, project);
+            query.setInt(2, account);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) throw new SecurityException("Project unavailable");
+                return rows.getString(1);
+            }
+        }
+    }
+
+    // An owner-scoped write obtains the SQLite write lock before reads used in a mutation.
+    private static void beginWrite(Connection db, int project, int account) throws SQLException {
+        db.setAutoCommit(false);
+        try (var query = db.prepareStatement("UPDATE grc_projects SET status=status WHERE project_id=? AND owner_account_id=?")) {
+            query.setInt(1, project);
+            query.setInt(2, account);
+            if (query.executeUpdate() == 0) throw new SecurityException("Project unavailable");
+        }
+    }
+
+    public Info overview(int project) throws SQLException {
+        try (var db = DatabaseManager.connect()) {
+            ownership(db, project, actor());
+            Map<String, Integer> totals = new LinkedHashMap<>();
+            try (var query = db.prepareStatement("SELECT kind,count(*) FROM workspace_records WHERE project_id=? GROUP BY kind")) {
+                query.setInt(1, project);
+                try (var rows = query.executeQuery()) {
+                    while (rows.next()) totals.put(rows.getString(1), rows.getInt(2));
+                }
+            }
+            try (var query = db.prepareStatement("""
+                    SELECT p.project_name,p.category,p.status,a.username,p.created_at,
+                      (SELECT count(*) FROM workspace_records WHERE project_id=p.project_id
+                        AND kind='remediation' AND status<>'Implemented' AND due_on<date('now','localtime')),
+                      (SELECT count(*) FROM workspace_records WHERE project_id=p.project_id AND kind='finding' AND status<>'Draft'),
+                      (SELECT count(*) FROM workspace_records WHERE project_id=p.project_id AND kind='risk'
+                        AND COALESCE(residual_likelihood*residual_impact,likelihood*impact)>=15),
+                      (SELECT count(*) FROM workspace_records WHERE project_id=p.project_id AND kind='evidence' AND status='Requested')
+                    FROM grc_projects p JOIN auth_accounts a ON a.account_id=p.owner_account_id WHERE p.project_id=?
+                    """)) {
+                query.setInt(1, project);
+                try (var row = query.executeQuery()) {
+                    row.next();
+                    return new Info(row.getString(1),row.getString(2),row.getString(3),row.getString(4),
+                            row.getString(5),totals,row.getInt(6),row.getInt(7),row.getInt(8),row.getInt(9));
+                }
+            }
+        }
+    }
+
+    public List<Entry> list(int project, String kind, String keyword, String status, int offset) throws SQLException {
+        if (!REGISTERS.contains(kind) || offset < 0) throw new IllegalArgumentException("Choose a register and page.");
+        try (var db = DatabaseManager.connect()) {
+            ownership(db, project, actor());
+            try (var query = db.prepareStatement("""
+                    SELECT * FROM workspace_records WHERE project_id=? AND kind=?
+                      AND (?='' OR status=?)
+                      AND (?='' OR instr(lower(reference || ' ' || title || ' ' || owner || ' ' || requirement || ' ' || narrative),lower(?))>0)
+                    ORDER BY record_id DESC LIMIT ? OFFSET ?
+                    """)) {
+                query.setInt(1, project);
+                query.setString(2, kind);
+                query.setString(3, status);
+                query.setString(4, status);
+                query.setString(5, keyword);
+                query.setString(6, keyword);
+                query.setInt(7, PAGE_SIZE + 1);
+                query.setInt(8, offset);
+                return read(query);
+            }
+        }
+    }
+
+    public Detail detail(int project, int id) throws SQLException {
+        try (var db = DatabaseManager.connect()) {
+            ownership(db, project, actor());
+            Entry entry = find(db, project, id);
+            return new Detail(entry, related(db, project, id, false), related(db, project, id, true), readFields(db,project,id));
+        }
+    }
+
+    public int save(int project, Entry input, List<Integer> links, Map<String,String> details) throws SQLException {
+        Entry entry = validate(input);
+        var allowedFields = fields(entry.kind()).stream().map(Field::key).toList();
+        if (!allowedFields.containsAll(details.keySet()) || details.values().stream().anyMatch(value -> value.length() > 4000)) {
+            throw new IllegalArgumentException("Detailed fields support up to 4,000 characters each.");
+        }
+        if (links.size() > 100 || links.stream().distinct().count() != links.size()) {
+            throw new IllegalArgumentException("Use up to 100 distinct related record IDs.");
+        }
+        try (var db = DatabaseManager.connect()) {
+            int account = actor();
+            beginWrite(db, project, account);
+            for (int link : links) {
+                if (link == entry.id()) throw new IllegalArgumentException("A record cannot link to itself.");
+                find(db, project, link);
+            }
+            int id = entry.id() == 0 ? nextId(db, project) : entry.id();
+            if (entry.id() != 0 && !find(db, project, id).kind().equals(entry.kind())) {
+                throw new IllegalArgumentException("Record type cannot change.");
+            }
+            try (var query = db.prepareStatement("SELECT 1 FROM workspace_records WHERE project_id=? AND reference=? AND record_id<>?")) {
+                query.setInt(1, project);
+                query.setString(2, entry.reference());
+                query.setInt(3, id);
+                try (var row = query.executeQuery()) {
+                    if (row.next()) throw new IllegalArgumentException("This reference is already used in the project.");
+                }
+            }
+            String sql = entry.id() == 0 ? """
+                    INSERT INTO workspace_records(reference,title,narrative,owner,requirement,due_on,status,severity,
+                      likelihood,impact,residual_likelihood,residual_impact,project_id,record_id,kind)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    """ : """
+                    UPDATE workspace_records SET reference=?,title=?,narrative=?,owner=?,requirement=?,due_on=?,status=?,
+                      severity=?,likelihood=?,impact=?,residual_likelihood=?,residual_impact=?,revision=revision+1,
+                      updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                    WHERE project_id=? AND record_id=? AND revision=?
+                    """;
+            try (var query = db.prepareStatement(sql)) {
+                query.setString(1, entry.reference());
+                query.setString(2, entry.title());
+                query.setString(3, entry.narrative());
+                query.setString(4, entry.owner());
+                query.setString(5, entry.requirement());
+                query.setString(6, entry.due());
+                query.setString(7, entry.status());
+                query.setString(8, entry.severity());
+                query.setObject(9, entry.likelihood());
+                query.setObject(10, entry.impact());
+                query.setObject(11, entry.residualLikelihood());
+                query.setObject(12, entry.residualImpact());
+                query.setInt(13, project);
+                query.setInt(14, id);
+                if (entry.id() == 0) query.setString(15, entry.kind());
+                else query.setInt(15, entry.revision());
+                if (query.executeUpdate() != 1) {
+                    throw new IllegalArgumentException("This record changed. Reopen it before editing.");
+                }
+            }
+            try (var delete = db.prepareStatement("DELETE FROM workspace_links WHERE project_id=? AND record_id=?");
+                 var insert = db.prepareStatement("INSERT INTO workspace_links VALUES(?,?,?)")) {
+                delete.setInt(1, project);
+                delete.setInt(2, id);
+                delete.executeUpdate();
+                for (int link : links) {
+                    insert.setInt(1, project);
+                    insert.setInt(2, id);
+                    insert.setInt(3, link);
+                    insert.addBatch();
+                }
+                insert.executeBatch();
+            }
+            try (var clear = db.prepareStatement("DELETE FROM workspace_record_details WHERE project_id=? AND record_id=?");
+                 var insert = db.prepareStatement("INSERT INTO workspace_record_details VALUES(?,?,?,?)")) {
+                clear.setInt(1, project);
+                clear.setInt(2, id);
+                clear.executeUpdate();
+                for (var detail : details.entrySet()) {
+                    if (detail.getValue().isBlank()) continue;
+                    insert.setInt(1, project);
+                    insert.setInt(2, id);
+                    insert.setString(3, detail.getKey());
+                    insert.setString(4, detail.getValue());
+                    insert.addBatch();
+                }
+                insert.executeBatch();
+            }
+            Entry saved = find(db, project, id);
+            try (var event = db.prepareStatement("""
+                    INSERT INTO workspace_history(project_id,record_id,actor_id,revision,snapshot) VALUES(?,?,?,?,?)
+                    """)) {
+                event.setInt(1, project);
+                event.setInt(2, id);
+                event.setInt(3, account);
+                event.setInt(4, saved.revision());
+                event.setString(5, describe(saved,details) + "\nRelated record IDs: " + links);
+                event.executeUpdate();
+            }
+            db.commit();
+            return id;
+        }
+    }
+
+    public List<Response> responses(int project) throws SQLException {
+        try (var db = DatabaseManager.connect()) {
+            ownership(db, project, actor());
+            return responses(db, project);
+        }
+    }
+
+    private static List<Response> responses(Connection db, int project) throws SQLException {
+        var items = new ArrayList<Response>();
+        try (var query = db.prepareStatement("""
+                SELECT stage, record_id, response, feedback, submitted_at FROM workspace_responses
+                WHERE project_id=? AND scenario=? ORDER BY stage
+                """)) {
+            query.setInt(1, project);
+            query.setString(2, WorkspaceScenario.KEY);
+            try (var rows = query.executeQuery()) {
+                while (rows.next()) items.add(new Response(rows.getInt(1),rows.getInt(2),rows.getString(3),
+                        rows.getString(4),rows.getString(5)));
+            }
+        }
+        return items;
+    }
+
+    public void advance(int project, int stage, int id, String response) throws SQLException {
+        if (stage < 0 || stage >= WorkspaceScenario.PCI.size() || response.isBlank() || response.length() > 16000) {
+            throw new IllegalArgumentException("Write a response of up to 16,000 characters.");
+        }
+        var definition = WorkspaceScenario.PCI.get(stage);
+        try (var db = DatabaseManager.connect()) {
+            beginWrite(db, project, actor());
+            var prior = responses(db, project);
+            if (prior.size() != stage) throw new IllegalArgumentException("Open the current stage before submitting.");
+            Entry entry = find(db, project, id);
+            if (!entry.kind().equals(definition.register()) || entry.status().equals("Draft") ||
+                    prior.stream().anyMatch(saved -> saved.record() == id)) {
+                throw new IllegalArgumentException("Use a distinct, non-draft record from the requested register.");
+            }
+            List<Entry> links = related(db,project,id,false);
+            if (stage == 3 && (!entry.reference().equalsIgnoreCase(WorkspaceScenario.KEY)
+                    || links.stream().noneMatch(link -> link.id() == prior.get(1).record())
+                    || links.stream().noneMatch(link -> link.id() == prior.get(2).record()))) {
+                throw new IllegalArgumentException("Use finding reference UDB-PCI-001 and link the earlier evidence and risk.");
+            }
+            if (stage >= 4 && links.stream().noneMatch(link -> link.id() == prior.get(3).record())) {
+                throw new IllegalArgumentException("Link this record to the scenario finding.");
+            }
+            if (stage == 5) {
+                Entry action = find(db, project, prior.get(4).record());
+                if (!entry.status().equals("Escalated") || action.due() == null || action.status().equals("Implemented")
+                        || !java.time.LocalDate.parse(action.due()).isBefore(java.time.LocalDate.now())
+                        || links.stream().noneMatch(link -> link.id() == action.id())) {
+                    throw new IllegalArgumentException("Link an overdue, unfinished action and record an escalation.");
+                }
+            }
+            if (stage == 6 && !entry.status().equals("Documented")) {
+                throw new IllegalArgumentException("Save the fictional management decision as documented.");
+            }
+            if (stage == 7 && !entry.status().equals("Requested")) {
+                throw new IllegalArgumentException("Save the missing evidence as a request.");
+            }
+            if (stage == 8 && (!List.of("Not tested","Inconclusive").contains(entry.status())
+                    || links.stream().noneMatch(link -> link.id() == prior.get(7).record()))) {
+                throw new IllegalArgumentException("Link the open evidence request and keep the retest inconclusive or untested.");
+            }
+            try (var insert = db.prepareStatement("""
+                    INSERT INTO workspace_responses(project_id,scenario,stage,record_id,response,feedback)
+                    VALUES(?,?,?,?,?,?)
+                    """)) {
+                insert.setInt(1, project);
+                insert.setString(2, WorkspaceScenario.KEY);
+                insert.setInt(3, stage);
+                insert.setInt(4, id);
+                insert.setString(5, response);
+                insert.setString(6, WorkspaceScenario.feedback(definition,response));
+                insert.executeUpdate();
+            }
+            db.commit();
+        }
+    }
+
+    public List<Event> history(int project, int offset) throws SQLException {
+        try (var db = DatabaseManager.connect()) {
+            ownership(db, project, actor());
+            var result = new ArrayList<Event>();
+            try (var query = db.prepareStatement("""
+                    SELECT h.record_id,h.revision,h.snapshot,h.recorded_at,a.username
+                    FROM workspace_history h JOIN auth_accounts a ON a.account_id=h.actor_id
+                    WHERE h.project_id=? ORDER BY h.event_id DESC LIMIT ? OFFSET ?
+                    """)) {
+                query.setInt(1, project);
+                query.setInt(2, PAGE_SIZE + 1);
+                query.setInt(3, offset);
+                try (var rows = query.executeQuery()) {
+                    while (rows.next()) result.add(new Event(rows.getInt(1),rows.getInt(2),rows.getString(3),
+                            rows.getString(4),rows.getString(5)));
+                }
+            }
+            return result;
+        }
+    }
+
+    public void authorize(int project) throws SQLException {
+        try (var db = DatabaseManager.connect()) {
+            ownership(db, project, actor());
+        }
+    }
+
+    public List<String> report(Connection db, int project) throws SQLException {
+        ownership(db, project, actor());
+        var lines = new ArrayList<String>();
+        try (var query = db.prepareStatement("SELECT * FROM workspace_records WHERE project_id=? ORDER BY kind,record_id")) {
+            query.setInt(1, project);
+            for (Entry entry : read(query)) {
+                var links = related(db,project,entry.id(),false);
+                lines.add(describe(entry,readFields(db,project,entry.id())) + (links.isEmpty() ? "" : "\nRelated: " +
+                        String.join(", ", links.stream().map(Entry::reference).toList())));
+            }
+        }
+        for (Response response : responses(db, project)) {
+            var stage = WorkspaceScenario.PCI.get(response.stage());
+            lines.add("Fictional simulation / " + stage.title() + "\n" + stage.document()
+                    + "\n" + response.text() + "\n" + response.feedback());
+        }
+        return lines;
+    }
+
+    private static String describe(Entry e, Map<String,String> details) {
+        StringBuilder text = new StringBuilder(e.kind().toUpperCase(Locale.ROOT)).append(" ")
+                .append(e.reference()).append(" / ").append(e.title()).append("\n")
+                .append(e.status()).append(" / Revision ").append(e.revision()).append(" / ").append(e.updated());
+        if (!e.owner().isBlank()) text.append(" / Owner: ").append(e.owner());
+        if (e.due() != null) text.append(" / Due: ").append(e.due());
+        if (!e.requirement().isBlank()) text.append(" / Requirement: ").append(e.requirement());
+        if (e.severity() != null) text.append(" / Severity: ").append(e.severity());
+        if (e.inherentScore() != null) text.append(" / Inherent: ").append(e.likelihood()).append(" × ")
+                .append(e.impact()).append(" = ").append(e.inherentScore());
+        if (e.residualScore() != null) text.append(" / Residual: ").append(e.residualLikelihood()).append(" × ")
+                .append(e.residualImpact()).append(" = ").append(e.residualScore());
+        for (Field field : fields(e.kind())) {
+            String value = details.getOrDefault(field.key(),"");
+            if (!value.isBlank()) text.append("\n").append(field.label()).append(": ").append(value);
+        }
+        return text.append("\n").append(e.narrative()).toString();
+    }
+
+    public static List<String> statuses(String kind) {
+        return switch (kind) {
+            case "risk" -> List.of("Draft","Open","Treatment planned","Monitoring");
+            case "finding" -> List.of("Draft","Open","Under investigation","In remediation","Awaiting verification","Reopened");
+            case "remediation" -> List.of("Draft","Planned","In progress","Implemented","Reopened");
+            case "assessment" -> List.of("Draft","Not tested","Effective","Ineffective","Partially effective","Inconclusive");
+            case "evidence" -> List.of("Draft","Requested","Collected","Reviewed","Rejected");
+            case "decision" -> List.of("Draft","Documented","Escalated");
+            case "control", "scope" -> List.of("Draft","Active","Superseded");
+            default -> throw new IllegalArgumentException("Unknown register.");
+        };
+    }
+
+    private static Entry validate(Entry e) {
+        if (!statuses(e.kind()).contains(e.status()) || !e.reference().matches("[A-Za-z0-9._-]{1,80}")
+                || e.title().isBlank() || e.title().length() > 200 || e.narrative().length() > 32000
+                || e.owner().length() > 160 || e.requirement().length() > 240
+                || (!e.status().equals("Draft") && e.narrative().isBlank())) {
+            throw new IllegalArgumentException("Check the required fields, reference and field lengths.");
+        }
+        if (e.due() != null) {
+            try { java.time.LocalDate.parse(e.due()); }
+            catch (java.time.DateTimeException ex) { throw new IllegalArgumentException("Use a valid due date."); }
+            if (!e.due().matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) throw new IllegalArgumentException("Use a valid due date.");
+        }
+        if (e.kind().equals("remediation") && !e.status().equals("Draft") && (e.owner().isBlank() || e.due() == null)) {
+            throw new IllegalArgumentException("Set an owner and due date before leaving draft status.");
+        }
+        if ((e.severity() != null && !List.of("Low","Medium","High","Critical").contains(e.severity()))
+                || !validScore(e.likelihood(),e.impact()) || !validScore(e.residualLikelihood(),e.residualImpact())) {
+            throw new IllegalArgumentException("Enter severity and paired likelihood and impact values from 1 to 5.");
+        }
+        return e;
+    }
+
+    private static boolean validScore(Integer likelihood, Integer impact) {
+        return likelihood == null ? impact == null : impact != null && likelihood >= 1 && likelihood <= 5
+                && impact >= 1 && impact <= 5;
+    }
+
+    private static int nextId(Connection db, int project) throws SQLException {
+        try (var q = db.prepareStatement("SELECT coalesce(max(record_id),0)+1 FROM workspace_records WHERE project_id=?")) {
+            q.setInt(1, project);
+            try (var row = q.executeQuery()) { row.next(); return row.getInt(1); }
+        }
+    }
+
+    private static Entry find(Connection db, int project, int id) throws SQLException {
+        try (var q = db.prepareStatement("SELECT * FROM workspace_records WHERE project_id=? AND record_id=?")) {
+            q.setInt(1, project);
+            q.setInt(2, id);
+            try (var rows = q.executeQuery()) {
+                if (!rows.next()) throw new IllegalArgumentException("Record is unavailable in this project.");
+                return entry(rows);
+            }
+        }
+    }
+
+    private static Map<String,String> readFields(Connection db,int project,int record) throws SQLException {
+        Map<String,String> fields = new LinkedHashMap<>();
+        try (var q = db.prepareStatement("SELECT field,value FROM workspace_record_details WHERE project_id=? AND record_id=?")) {
+            q.setInt(1, project);
+            q.setInt(2, record);
+            try (var rows = q.executeQuery()) {
+                while (rows.next()) fields.put(rows.getString(1),rows.getString(2));
+            }
+        }
+        return fields;
+    }
+
+    private static List<Entry> related(Connection db, int project, int id, boolean reverse) throws SQLException {
+        String sql = reverse
+                ? "SELECT r.* FROM workspace_links l JOIN workspace_records r ON r.project_id=l.project_id AND r.record_id=l.record_id WHERE l.project_id=? AND l.related_id=? ORDER BY r.record_id"
+                : "SELECT r.* FROM workspace_links l JOIN workspace_records r ON r.project_id=l.project_id AND r.record_id=l.related_id WHERE l.project_id=? AND l.record_id=? ORDER BY r.record_id";
+        try (var q = db.prepareStatement(sql)) {
+            q.setInt(1, project);
+            q.setInt(2, id);
+            return read(q);
+        }
+    }
+
+    private static List<Entry> read(java.sql.PreparedStatement q) throws SQLException {
+        var entries = new ArrayList<Entry>();
+        try (var rows = q.executeQuery()) {
+            while (rows.next()) entries.add(entry(rows));
+        }
+        return entries;
+    }
+
+    private static Entry entry(ResultSet rows) throws SQLException {
+        return new Entry(rows.getInt("record_id"),rows.getString("kind"),rows.getString("reference"),
+                rows.getString("title"),rows.getString("narrative"),rows.getString("owner"),
+                rows.getString("requirement"),rows.getString("due_on"),rows.getString("status"),
+                rows.getString("severity"),(Integer) rows.getObject("likelihood"),(Integer) rows.getObject("impact"),
+                (Integer) rows.getObject("residual_likelihood"),(Integer) rows.getObject("residual_impact"),
+                rows.getInt("revision"),rows.getString("updated_at"));
+    }
+}

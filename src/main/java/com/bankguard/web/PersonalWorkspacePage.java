@@ -78,6 +78,7 @@ final class PersonalWorkspacePage {
                     .append(" · ").append(tasks.getProjectProgress(id)).append("% of tasks complete</p><p>")
                     .append(esc(project.getDescription())).append("</p><a class='secondary' href='/exports/project.pdf?id=")
                     .append(id).append("'>Download PDF</a>");
+            page.append(" <a class='secondary' href='/project?id=").append(id).append("'>Open GRC workspace</a>");
             if (portfolio) {
                 page.append("<dl><dt>Skills</dt><dd>").append(esc(work.skills()))
                         .append("</dd><dt>Findings</dt><dd>").append(esc(work.findings()))

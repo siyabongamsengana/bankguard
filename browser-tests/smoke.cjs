@@ -71,6 +71,85 @@ async function newPage(browser, options) {
   return page;
 }
 
+async function structuredSimulation(analyst, admin) {
+  await workspace(analyst, 'projects', 'My projects');
+  await form(analyst, '/actions/project', {
+    name: 'PCI DSS simulation', category: 'PCI DSS Gap Analysis', description: 'Fictional payment network'
+  });
+  const link = analyst.locator('section').filter({ has: analyst.getByRole('heading', { name: 'PCI DSS simulation', exact: true }) })
+    .getByRole('link', { name: 'Open GRC workspace', exact: true }).last();
+  await link.click();
+  const project = new URL(analyst.url()).searchParams.get('id');
+  assert.ok(project);
+  const address = (tab, extra = '') => base + '/project?id=' + project + '&tab=' + tab + extra;
+  assert.equal((await admin.request.get(address('finding'))).status(), 403);
+  await analyst.goto(address('simulation'));
+  await analyst.getByText(/UDB-SCP-004/).waitFor();
+  const staged = [
+    ['scope', 'SCP-001', 'Active', '', 'Scope the shared infrastructure and document the assessment boundary.'],
+    ['evidence', 'UDB-SEG-005', 'Collected', '1', 'One material test exception reached an administrative port.'],
+    ['risk', 'RISK-01', 'Open', '2', 'The payment processing impact justifies a high score.'],
+    ['finding', 'UDB-PCI-001', 'Open', '2,3', 'Link the test evidence and document the outdated rule as root cause.'],
+    ['remediation', 'UDB-REM-006', 'Planned', '4', 'Assign the IT owner and target date for removing the outdated rule.'],
+    ['decision', 'UDB-REM-007', 'Escalated', '4,5', 'Escalate the missed deadline and unresolved exposure.'],
+    ['decision', 'UDB-GOV-008', 'Documented', '4,5', 'Document the fictional conditional extension and monitoring requirements.'],
+    ['evidence', 'EVIDENCE-REQ-01', 'Requested', '4,5,7', 'Request monitoring evidence and proof of temporary restrictions.'],
+    ['assessment', 'RETEST-01', 'Inconclusive', '4,5,7,8', 'Independent verification must wait for implementation evidence and retest results.']
+  ];
+  for (let i = 0; i < staged.length; i++) {
+    const [tab, reference, status, related, narrative] = staged[i];
+    const opened = await analyst.goto(address(tab, '&new=yes'));
+    assert.equal(opened.status(), 200);
+    const data = { reference, title: 'Stage ' + (i + 1), status, related, narrative };
+    if (tab === 'remediation') Object.assign(data, { owner: 'IT Operations', due: '2024-01-10' });
+    if (tab === 'risk') Object.assign(data, { likelihood: '4', impact: '5' });
+    if (tab === 'finding') {
+      data.narrative += '\n' + 'Long-form assessment detail. '.repeat(150) + 'Narrative tail.';
+      await analyst.getByText('Register-specific details', { exact: true }).click();
+      data.detail_root_cause = 'An outdated firewall rule was left active.';
+    }
+    await form(analyst, '/project', data);
+    await analyst.getByText('Saved.', { exact: true }).waitFor();
+    await analyst.goto(address('simulation'));
+    await form(analyst, '/project', { record: String(i + 1), response: narrative });
+    await analyst.getByText((i + 1) + ' of 9 stages saved.', { exact: true }).waitFor();
+  }
+  await analyst.getByText(/Exercise complete/).waitFor();
+  const token = await analyst.locator('form[action="/logout"] [name=csrf]').inputValue();
+  const denied = await admin.request.post(base + '/project', { form: {
+    id: project, tab: 'finding', record: '4', reference: 'UDB-PCI-001', title: 'Unauthorized edit',
+    status: 'Open', narrative: 'attempt', csrf: await admin.locator('form[action="/logout"] [name=csrf]').inputValue()
+  } });
+  assert.equal(denied.status(), 403);
+  const csrf = await analyst.request.post(base + '/project', { form: { id: project, tab: 'finding', csrf: token + 'x' } });
+  assert.equal(csrf.status(), 403);
+  await analyst.getByRole('button', { name: 'Sign out' }).click();
+  await analyst.waitForURL('**/login');
+  await signIn(analyst, 'case-analyst', passwordNext);
+  await analyst.goto(address('simulation'));
+  await analyst.getByText('9 of 9 stages saved.', { exact: true }).waitFor();
+  await analyst.goto(address('finding', '&record=4'));
+  await analyst.getByText(/Narrative tail/).first().waitFor();
+  await analyst.getByRole('link', { name: /UDB-SEG-005/ }).waitFor();
+  assert.equal(await analyst.locator('[name=detail_root_cause]').inputValue(), 'An outdated firewall rule was left active.');
+  await analyst.goto(address('remediation'));
+  await analyst.getByText(/Overdue/).waitFor();
+  await analyst.goto(address('reports'));
+  const downloaded = analyst.waitForEvent('download');
+  await analyst.getByRole('link', { name: 'Download branded project report' }).click();
+  const report = await downloaded;
+  const bytes = await readFile(await report.path());
+  assert.ok(bytes.includes(await readFile(join(root, 'src/main/resources/web/bankguard-brand.jpg'))));
+  if (process.env.BANKGUARD_PDFTOTEXT) {
+    const extracted = execFileSync(process.env.BANKGUARD_PDFTOTEXT, [await report.path(), '-'], { encoding: 'utf8' });
+    assert.match(extracted, /UDB-GOV-008/);
+    assert.match(extracted, /Narrative tail/);
+    assert.match(extracted, /An outdated firewall rule was left active/);
+    assert.ok(extracted.split('\f').length > 2, 'Structured report spans multiple pages');
+  }
+  console.log('Structured PCI DSS simulation, PDF and owner isolation passed');
+}
+
 async function run() {
   const directory = await mkdtemp(join(tmpdir(), 'bankguard-browser-'));
   const database = join(directory, 'acceptance.db');
@@ -263,6 +342,7 @@ async function run() {
     await analyst.goto(base + '/workspace/projects');
     await analyst.waitForURL('**/login');
     await signIn(analyst, 'case-analyst', passwordNext);
+    await structuredSimulation(analyst, admin);
     await analyst.getByRole('button', { name: 'Sign out' }).click();
     await analyst.waitForURL('**/login');
     await analyst.goto(base + '/showcase');

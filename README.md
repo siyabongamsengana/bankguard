@@ -9,7 +9,7 @@ The project combines business analysis, technology risk management, security con
 > **Status:** Working educational prototype · active development  
 > **Platform:** Local browser app and Java console interface  
 > **Stack:** Java 17 · Maven · SQLite · HTML/CSS/JavaScript  
-> **Verification:** 128 automated Java/HTTP tests passed; Chromium acceptance run completed (30 November 2026)  
+> **Verification:** 130 automated Java and HTTP tests passed. Chromium acceptance passed on 30 November 2026.\
 > **Scope:** Fictional banking GRC and Business Analysis scenarios
 
 ---
@@ -23,9 +23,32 @@ The project combines business analysis, technology risk management, security con
 
 **Explore:** private learning projects and tasks, six guided GRC assignments, saved portfolio work, role-restricted risk workflows, CRO reporting, and owner-only branded PDF exports. The original Java console application remains available.
 
-**Testing limits:** browser acceptance covered Chromium and the IT risk assignment; the remaining five assignments and Firefox/Safari need further browser testing. See the [verification report](docs/web-integration-verification.md).
+**Testing limits:** the Chromium run covered the original IT risk assignment and the new multi-stage PCI exercise. See the [v1.8 verification report](docs/grc-workspace-v1.8.md).
 
 ---
+
+## v1.8 structured GRC workspace
+
+Open **My projects → Open GRC workspace** on a project you own. The workspace
+has separate registers for scope, risks, controls, assessments, evidence,
+findings, remediation and decisions. Entries support linked records,
+register-specific fields, 32,000-character narratives, draft status and
+revision history. Search by reference or keyword and filter by status within
+each paginated register.
+
+The guided **UDB-PCI-001** exercise follows a fictional payment-network
+segmentation exception from scoping and evidence through escalation, a
+conditional extension, an evidence request and an inconclusive retest. Stages
+use saved register records. Submitted reasoning and offline rubric feedback
+remain available after sign-out. The branded project PDF includes current
+register entries, links and submitted simulation work.
+
+Structured records stay in the owner's private project. Existing project
+summaries, assignments, portfolio and bank-wide GRC roles retain their original
+workflows. The exercise records a fictional decision and keeps the finding open
+pending independent verification.
+
+See the [v1.8 Windows guide, schema and test report](docs/grc-workspace-v1.8.md).
 
 ## 1. About BankGuard
 

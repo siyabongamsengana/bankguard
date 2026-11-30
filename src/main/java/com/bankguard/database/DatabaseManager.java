@@ -384,6 +384,7 @@ public class DatabaseManager {
             ensureProjectOwnership(conn);
             executeSqlFile(conn, "/sql/migrations/v016_project_work.sql");
             executeSqlFile(conn, "/sql/migrations/v017_project_members.sql");
+            executeSqlFile(conn, "/sql/migrations/v018_workspace.sql");
 
             // I preserve my original fictional employee.
             addUserSql = SqlLoader.loadSql(ADD_USER_FILE);

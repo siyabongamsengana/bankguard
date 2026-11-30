@@ -102,6 +102,11 @@ public final class LocalWebServer {
                 downloadProjectPdf(e, session);
                 return;
             }
+            if (path.equals("/project") && ("GET".equals(method) || "POST".equals(method))) {
+                if (session == null) { redirect(e, "/login"); return; }
+                structuredProject(e, session, "POST".equals(method));
+                return;
+            }
             if (path.startsWith("/workspace/") && "GET".equals(method)) {
                 if (session == null) { redirect(e, "/login"); return; }
                 String page = path.substring("/workspace/".length());
@@ -121,6 +126,45 @@ public final class LocalWebServer {
             // Browser users must never receive SQL details or stack traces.
             respond(e, 500, "text/plain; charset=UTF-8", "BankGuard could not process this request.");
         } finally { e.close(); }
+    }
+
+    private void structuredProject(HttpExchange exchange, BrowserSession session, boolean save)
+            throws IOException, SQLException {
+        SessionManager.Identity identity = session.manager().currentIdentity();
+        if (identity == null) throw new SecurityException("Authentication required");
+        var workspace = new StructuredWorkspace(session.manager());
+        String rawQuery = exchange.getRequestURI().getRawQuery();
+        var fields = save ? readForm(exchange) : parseForm(rawQuery == null ? "" : rawQuery);
+        if (save && (!sameOrigin(exchange) || !session.csrf().equals(fields.get("csrf")))) {
+            throw new SecurityException("Invalid form token");
+        }
+        int project = StructuredWorkspacePage.number(fields,"id",0);
+        String tab = fields.getOrDefault("tab","overview");
+        if (save) {
+            try {
+                int record = StructuredWorkspacePage.number(fields,"record",0);
+                if (tab.equals("simulation")) {
+                    workspace.advance(project, StructuredWorkspacePage.number(fields,"stage",-1),
+                            record, fields.getOrDefault("response","").strip());
+                } else {
+                    record = workspace.save(project, StructuredWorkspacePage.readEntry(fields), StructuredWorkspacePage.readLinks(fields),
+                            StructuredWorkspacePage.readDetails(fields,tab));
+                }
+                redirect(exchange,"/project?id="+project+"&tab="+tab+"&saved=yes"+
+                        (tab.equals("simulation") ? "" : "&record="+record));
+                return;
+            } catch (IllegalArgumentException ex) {
+                workspace.authorize(project);
+                String message = ex instanceof NumberFormatException ? "Enter valid record IDs and scores." : ex.getMessage();
+                html(exchange,400,shell("projects","<section class='surface project-panel'><h1>Record was not saved</h1>"
+                        +"<p role='alert'>"+esc(message)+"</p><p>Use your browser's Back button to correct the form.</p>"
+                        +"<a href='/project?id="+project+"'>Return to project</a></section>",
+                        identity.username(),session.csrf(),new AuthorizationService(session.manager())));
+                return;
+            }
+        }
+        String body = StructuredWorkspacePage.render(workspace,project,fields,session.csrf(),null);
+        html(exchange,200,shell("projects",body,identity.username(),session.csrf(),new AuthorizationService(session.manager())));
     }
 
     private void downloadProjectPdf(HttpExchange e, BrowserSession session) throws IOException {
@@ -145,8 +189,9 @@ public final class LocalWebServer {
                 return;
             }
             var work = new ProjectWorkRepository().find(db, identity.accountId(), projectId);
+            var structured = new StructuredWorkspace(session.manager()).report(db, projectId);
             db.rollback();
-            byte[] pdf = ProjectPdfExporter.export(project, identity.username(), work);
+            byte[] pdf = ProjectPdfExporter.export(project, identity.username(), work, structured);
             e.getResponseHeaders().set("Content-Type", "application/pdf");
             e.getResponseHeaders().set("Content-Disposition", "attachment; filename=BankGuard-Project-" + projectId + ".pdf");
             e.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
