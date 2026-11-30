@@ -71,7 +71,7 @@ async function newPage(browser, options) {
   return page;
 }
 
-async function structuredSimulation(analyst, admin) {
+async function structuredSimulation(analyst, admin, reviewer) {
   await workspace(analyst, 'projects', 'My projects');
   await form(analyst, '/actions/project', {
     name: 'PCI DSS simulation', category: 'PCI DSS Gap Analysis', description: 'Fictional payment network'
@@ -134,6 +134,61 @@ async function structuredSimulation(analyst, admin) {
   assert.equal(await analyst.locator('[name=detail_root_cause]').inputValue(), 'An outdated firewall rule was left active.');
   await analyst.goto(address('remediation'));
   await analyst.getByText(/Overdue/).waitFor();
+  await analyst.goto(address('control', '&new=yes'));
+  await form(analyst, '/project', { reference: 'CTRL-SEG-01', title: 'Payment segmentation control',
+    status: 'Active', narrative: 'Limit network access to approved paths.', related: '3,9' });
+  await analyst.getByText('Saved.', { exact: true }).waitFor();
+  await analyst.goto(address('evidence', '&new=yes'));
+  await form(analyst, '/project', { reference: 'IMPLEMENTED-01', title: 'Implementation evidence',
+    status: 'Collected', narrative: 'Fictional change and retest evidence: the rule was removed and the tested paths were blocked.', related: '5' });
+  await analyst.getByText('Saved.', { exact: true }).waitFor();
+  await analyst.goto(address('remediation', '&record=5'));
+  await form(analyst, '/project', { status: 'Implemented' });
+  await analyst.getByText('Saved.', { exact: true }).waitFor();
+
+  const reviewUrl = base + '/project-review?id=' + project;
+  assert.equal((await admin.request.get(reviewUrl)).status(), 403);
+  assert.equal((await admin.request.get(base + '/project-review')).status(), 403);
+  assert.equal((await reviewer.request.get(address('finding', '&record=4'))).status(), 403);
+  await analyst.goto(reviewUrl);
+  const reviewToken = await analyst.locator('form[action="/logout"] [name=csrf]').inputValue();
+  const premature = await analyst.request.post(base + '/project-review', { form: {
+    id: project, operation: 'close', record: '4', reason: 'Attempt before review', csrf: reviewToken
+  } });
+  assert.equal(premature.status(), 400);
+  assert.match(await premature.text(), /current independent verification/);
+  await form(analyst, '/project-review', { record: '4', reviewer: 'case-reviewer' }, 'Request review');
+  await analyst.getByText('Review action saved.', { exact: true }).waitFor();
+  await reviewer.goto(base + '/project-review');
+  await reviewer.getByText('Review package', { exact: true }).click();
+  await reviewer.getByText(/IMPLEMENTED-01/).first().waitFor();
+  await form(reviewer, '/project-review', { outcome: 'Verified', reason: 'Implementation evidence confirms the retest and corrective action.' }, 'Submit review');
+  await reviewer.getByText('Review action saved.', { exact: true }).waitFor();
+  await analyst.goto(reviewUrl);
+  await analyst.getByText('Close a verified finding', { exact: true }).click();
+  const closure = analyst.locator('form').filter({ has: analyst.getByRole('button', { name: 'Close finding', exact: true }) });
+  await closure.locator('[name=record]').fill('4');
+  await closure.locator('[name=reason]').fill('Close after independent verification.');
+  await closure.getByRole('button', { name: 'Close finding', exact: true }).click();
+  await analyst.getByText('Review action saved.', { exact: true }).waitFor();
+  await analyst.goto(address('finding', '&record=4'));
+  await analyst.getByText(/Closed ·/).waitFor();
+  const csvUrl = base + '/exports/register.csv?id=' + project + '&kind=finding';
+  const csv = await analyst.request.get(csvUrl);
+  assert.equal(csv.status(), 200);
+  assert.match(await csv.text(), /UDB-PCI-001.*Closed/);
+  assert.equal((await reviewer.request.get(csvUrl)).status(), 403);
+  await workspace(analyst, 'overview', 'Welcome, case-analyst');
+  await analyst.getByRole('heading', { name: 'Private project activity' }).waitFor();
+  await workspace(analyst, 'projects', 'My projects');
+  const projectPanel = analyst.locator('section#project-' + project);
+  await projectPanel.getByText('Project details', { exact: true }).click();
+  const update = projectPanel.locator('form[action="/actions/project-update"]');
+  await update.locator('[name=status]').selectOption('Completed');
+  await update.locator('[name=portfolio]').check();
+  await update.getByRole('button', { name: 'Save project', exact: true }).click();
+  await workspace(analyst, 'portfolio', 'My portfolio');
+  await analyst.getByRole('heading', { name: 'PCI DSS simulation', exact: true }).waitFor();
   await analyst.goto(address('reports'));
   const downloaded = analyst.waitForEvent('download');
   await analyst.getByRole('link', { name: 'Download branded project report' }).click();
@@ -143,11 +198,21 @@ async function structuredSimulation(analyst, admin) {
   if (process.env.BANKGUARD_PDFTOTEXT) {
     const extracted = execFileSync(process.env.BANKGUARD_PDFTOTEXT, [await report.path(), '-'], { encoding: 'utf8' });
     assert.match(extracted, /UDB-GOV-008/);
+    assert.match(extracted, /INDEPENDENT REVIEW/);
     assert.match(extracted, /Narrative tail/);
     assert.match(extracted, /An outdated firewall rule was left active/);
     assert.ok(extracted.split('\f').length > 2, 'Structured report spans multiple pages');
   }
-  console.log('Structured PCI DSS simulation, PDF and owner isolation passed');
+  await analyst.getByRole('button', { name: 'Sign out' }).click();
+  await analyst.waitForURL('**/login');
+  await signIn(analyst, 'case-analyst', passwordNext);
+  await workspace(analyst, 'portfolio', 'My portfolio');
+  await analyst.getByRole('heading', { name: 'PCI DSS simulation', exact: true }).waitFor();
+  await analyst.goto(address('finding', '&record=4'));
+  await analyst.getByText(/Closed ·/).waitFor();
+  await analyst.goto(address('simulation'));
+  await analyst.getByText('9 of 9 stages saved.', { exact: true }).waitFor();
+  console.log('Structured PCI DSS simulation, verified closure, CSV, PDF, portfolio and owner isolation passed');
 }
 
 async function run() {
@@ -342,7 +407,7 @@ async function run() {
     await analyst.goto(base + '/workspace/projects');
     await analyst.waitForURL('**/login');
     await signIn(analyst, 'case-analyst', passwordNext);
-    await structuredSimulation(analyst, admin);
+    await structuredSimulation(analyst, admin, reviewer);
     await analyst.getByRole('button', { name: 'Sign out' }).click();
     await analyst.waitForURL('**/login');
     await analyst.goto(base + '/showcase');

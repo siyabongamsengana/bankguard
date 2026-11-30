@@ -43,6 +43,7 @@ final class StructuredWorkspacePage {
                     .append(section.equals(tab) ? " aria-current='page'" : "").append(">")
                     .append(NAMES.get(section)).append("</a>");
         }
+        html.append("<a href='/project-review?id=").append(project).append("'>Independent reviews</a>");
         html.append("</nav><section class='surface project-panel register-panel'><h2>").append(NAMES.get(tab)).append("</h2>");
         if (error != null) html.append("<p class='notice' role='alert'>").append(esc(error)).append("</p>");
         else if ("yes".equals(query.get("saved"))) html.append("<p class='notice notice-ok' role='status'>Saved.</p>");
@@ -53,7 +54,7 @@ final class StructuredWorkspacePage {
                     .append("</li><li>High risks: ").append(info.highRisks())
                     .append("</li><li>Outstanding evidence requests: ").append(info.pendingEvidence())
                     .append("</li><li>Structured records: ").append(info.totals().values().stream().mapToInt(Integer::intValue).sum())
-                    .append("</li></ul><p>Use the registers to record and link work. Personal project records are visible to the owner.</p>");
+                    .append("</li></ul><p>Use the registers to record and link work. Project records are private. Assigned independent reviewers receive only the submitted review package.</p>");
             case "tasks" -> html.append("<p>Use the existing task workspace to create tasks and update progress.</p><a class='secondary' href='/workspace/projects#project-")
                     .append(project).append("'>Open project tasks</a>");
             case "reports" -> html.append("<p>Reports include project details, tasks, structured records, related references and simulation responses.</p>")
@@ -83,7 +84,13 @@ final class StructuredWorkspacePage {
             StructuredWorkspace.Detail detail = record == 0 ? null : workspace.detail(project,record);
             if (detail != null && !detail.entry().kind().equals(tab)) throw new IllegalArgumentException("Open the correct register.");
             html.append("<p><a href='").append(path).append("'>Back to register</a></p>");
-            editor(html,project,tab,csrf,detail);
+            if (detail != null && detail.entry().status().equals("Closed")) {
+                html.append("<p>Closed · <a href='/project-review?id=").append(project)
+                        .append("'>Reopen through Independent reviews</a></p><p class='record-narrative'>")
+                        .append(esc(detail.entry().narrative())).append("</p>");
+            } else {
+                editor(html,project,tab,csrf,detail);
+            }
             if (detail != null) {
                 links(html, root, "Related records", detail.links());
                 links(html, root, "Linked from", detail.backlinks());
@@ -99,7 +106,8 @@ final class StructuredWorkspacePage {
                 .append(input("q","Search records",keyword,"search",200))
                 .append(select("status","Status",status, StructuredWorkspace.statuses(tab),true))
                 .append("<button class='secondary'>Filter</button></form><p><a class='primary' href='")
-                .append(path).append("&amp;new=yes'>New record</a></p>");
+                .append(path).append("&amp;new=yes'>New record</a> <a class='secondary' href='/exports/register.csv?id=")
+                .append(project).append("&amp;kind=").append(tab).append("'>Download register CSV</a></p>");
         if (records.isEmpty()) html.append("<p>No matching records.</p>");
         else {
             html.append("<div class='table-scroll'><table><thead><tr><th>ID</th><th>Reference and title</th><th>Status</th><th>Owner</th><th>Due</th></tr></thead><tbody>");
@@ -166,22 +174,35 @@ final class StructuredWorkspacePage {
 
     private static void simulation(StringBuilder html, StructuredWorkspace workspace, int project, String root, String csrf) throws SQLException {
         var responses = workspace.responses(project);
-        html.append("<h3>UDB-PCI-001 · Payment network segmentation</h3><p>Fictional Ubuntu Digital Bank · Risk Analyst · Intermediate</p>")
-                .append("<p>Investigate the scope, document exposure and track remediation without treating a conditional extension as assurance.</p>")
-                .append("<p>").append(responses.size()).append(" of ").append(WorkspaceScenario.PCI.size()).append(" stages saved.</p>");
+        var scenario=workspace.scenario(project);
+        if (responses.isEmpty()) {
+            html.append("<h3>Simulation library</h3><form class='register-edit' method='post' action='/project?choose=yes'>")
+                    .append(hidden("id",project)).append(hidden("tab","simulation")).append(hidden("csrf",csrf))
+                    .append("<label class='field'>Scenario<select name='scenario'>");
+            for (var item : WorkspaceScenario.LIBRARY) {
+                html.append("<option value='").append(esc(item.key())).append("'")
+                        .append(item.key().equals(scenario.key()) ? " selected" : "").append(">")
+                        .append(esc(item.title())).append(" · ").append(esc(item.difficulty())).append("</option>");
+            }
+            html.append("</select></label><button class='secondary'>Choose scenario</button></form>");
+        }
+        html.append("<h3>").append(esc(scenario.title())).append("</h3><p>Fictional Ubuntu Digital Bank · ")
+                .append(esc(scenario.role())).append(" · ").append(esc(scenario.difficulty())).append("</p>")
+                .append("<p>Save the requested register record, then submit your reasoning. After the first stage, use a new project to try a different scenario.</p><p>")
+                .append(responses.size()).append(" of ").append(scenario.stages().size()).append(" stages saved.</p>");
         for (var response : responses) {
-            var stage = WorkspaceScenario.PCI.get(response.stage());
+            var stage = scenario.stages().get(response.stage());
             html.append("<details><summary>").append(esc(stage.title())).append("</summary><p>")
                     .append(esc(stage.document())).append("</p><p class='record-narrative'>")
                     .append(esc(response.text())).append("</p><p>").append(esc(response.feedback()))
                     .append("</p><p><a href='").append(root).append("&amp;tab=").append(stage.register())
                     .append("&amp;record=").append(response.record()).append("'>Open saved record</a></p></details>");
         }
-        if (responses.size() == WorkspaceScenario.PCI.size()) {
-            html.append("<p>Exercise complete. The simulated finding remains open until independently verified. Use Reports to export your work.</p>");
+        if (responses.size() == scenario.stages().size()) {
+            html.append("<p>Exercise complete. Use Reports to export your work and Independent reviews to manage eligible findings.</p>");
             return;
         }
-        var stage = WorkspaceScenario.PCI.get(responses.size());
+        var stage = scenario.stages().get(responses.size());
         html.append("<h3>").append(esc(stage.title())).append("</h3><p class='notice'>Fictional document · ")
                 .append(esc(stage.document())).append("</p><p>").append(esc(stage.principle()))
                 .append("</p><p><a href='").append(root).append("&amp;tab=").append(stage.register())

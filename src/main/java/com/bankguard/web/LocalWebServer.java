@@ -102,6 +102,28 @@ public final class LocalWebServer {
                 downloadProjectPdf(e, session);
                 return;
             }
+            if (path.equals("/exports/register.csv") && "GET".equals(method)) {
+                if (session == null) { redirect(e,"/login"); return; }
+                String raw=e.getRequestURI().getRawQuery();
+                var query=parseForm(raw==null ? "" : raw);
+                int project=StructuredWorkspacePage.number(query,"id",0);
+                String kind=query.getOrDefault("kind","");
+                if (!StructuredWorkspace.REGISTERS.contains(kind)) throw new IllegalArgumentException("Choose a register.");
+                var service=new StructuredWorkspace(session.manager());
+                service.authorize(project);
+                e.getResponseHeaders().set("Content-Type","text/csv; charset=UTF-8");
+                e.getResponseHeaders().set("Content-Disposition","attachment; filename=BankGuard-"+kind+".csv");
+                e.sendResponseHeaders(200,0);
+                try (var writer=new java.io.OutputStreamWriter(e.getResponseBody(),StandardCharsets.UTF_8)) {
+                    service.exportCsv(project,kind,writer);
+                }
+                return;
+            }
+            if (path.equals("/project-review") && ("GET".equals(method) || "POST".equals(method))) {
+                if (session == null) { redirect(e, "/login"); return; }
+                projectReview(e,session,"POST".equals(method));
+                return;
+            }
             if (path.equals("/project") && ("GET".equals(method) || "POST".equals(method))) {
                 if (session == null) { redirect(e, "/login"); return; }
                 structuredProject(e, session, "POST".equals(method));
@@ -128,6 +150,32 @@ public final class LocalWebServer {
         } finally { e.close(); }
     }
 
+    private void projectReview(HttpExchange exchange,BrowserSession session,boolean save)
+            throws IOException,SQLException {
+        var identity=session.manager().currentIdentity();
+        if (identity==null) throw new SecurityException("Authentication required");
+        String rawQuery=exchange.getRequestURI().getRawQuery();
+        var fields=save ? readForm(exchange) : parseForm(rawQuery==null ? "" : rawQuery);
+        if (save && (!sameOrigin(exchange) || !session.csrf().equals(fields.get("csrf")))) {
+            throw new SecurityException("Invalid form token");
+        }
+        int project=StructuredWorkspacePage.number(fields,"id",0);
+        var reviews=new ProjectReviews(session.manager());
+        String error=null;
+        if (save) {
+            try {
+                ProjectReviewPage.apply(reviews,fields,project);
+                redirect(exchange,"/project-review?id="+project+"&saved=yes");
+                return;
+            } catch (IllegalArgumentException ex) {
+                error=ex instanceof NumberFormatException ? "Enter a valid record ID." : ex.getMessage();
+            }
+        }
+        String body=ProjectReviewPage.render(reviews,project,session.csrf(),error,"yes".equals(fields.get("saved")));
+        html(exchange,error==null ? 200 : 400,shell("projects",body,identity.username(),session.csrf(),
+                new AuthorizationService(session.manager())));
+    }
+
     private void structuredProject(HttpExchange exchange, BrowserSession session, boolean save)
             throws IOException, SQLException {
         SessionManager.Identity identity = session.manager().currentIdentity();
@@ -144,8 +192,12 @@ public final class LocalWebServer {
             try {
                 int record = StructuredWorkspacePage.number(fields,"record",0);
                 if (tab.equals("simulation")) {
-                    workspace.advance(project, StructuredWorkspacePage.number(fields,"stage",-1),
-                            record, fields.getOrDefault("response","").strip());
+                    if (fields.containsKey("scenario")) {
+                        workspace.selectScenario(project,fields.get("scenario"));
+                    } else {
+                        workspace.advance(project, StructuredWorkspacePage.number(fields,"stage",-1),
+                                record, fields.getOrDefault("response","").strip());
+                    }
                 } else {
                     record = workspace.save(project, StructuredWorkspacePage.readEntry(fields), StructuredWorkspacePage.readLinks(fields),
                             StructuredWorkspacePage.readDetails(fields,tab));
@@ -663,6 +715,9 @@ public final class LocalWebServer {
         for(int i=0;i<PAGES.length;i++){
             if (!canOpen(PAGES[i],auth)) continue;
             b.append("<a href='/workspace/").append(PAGES[i]).append("' class='nav-link ").append(page.equals(PAGES[i])?"current":"").append("' ").append(page.equals(PAGES[i])?"aria-current='page'":"").append("><span class='nav-icon' aria-hidden='true'>").append(icons[i]).append("</span>").append(labels[i]).append("</a>");
+        }
+        if (auth.hasPermission(Permission.VERIFY_REMEDIATION)) {
+            b.append("<a class='nav-link' href='/project-review'>Assigned project reviews</a>");
         }
         b.append("</nav><div class='sidebar-bottom'><div class='local-indicator'><span></span>LOCAL WORKSPACE</div><span>BankGuard · Offline-first</span></div></aside><div class='main-region'><header class='topbar'><div class='top-left'><button class='menu-toggle icon-button' data-sidebar aria-controls='sidebar' aria-expanded='false' aria-label='Open navigation'>☰</button><div class='breadcrumbs'>WORKSPACE <span>/</span> ").append(esc(page.toUpperCase())).append("</div></div><div class='top-right'><span class='environment-chip'><span></span> LOCAL ENVIRONMENT</span><div class='account'><span class='avatar'>").append(esc(username.substring(0,1).toUpperCase())).append("</span><span class='account-name'>").append(esc(username)).append("</span></div><form method='post' action='/logout' class='logout-form'><input type='hidden' name='csrf' value='").append(esc(csrf)).append("'><button class='signout' type='submit'>Sign out</button></form></div></header><main class='main-content'>").append(body).append("<footer class='footer'><span>© BankGuard · Risk. Control. Accountability.</span><span>LOCAL SYSTEM · JAVA / SQLITE</span></footer></main></div></div><script src='/assets/app.js' defer></script></body></html>");
         return b.toString();

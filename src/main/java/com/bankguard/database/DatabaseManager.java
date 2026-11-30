@@ -385,6 +385,8 @@ public class DatabaseManager {
             executeSqlFile(conn, "/sql/migrations/v016_project_work.sql");
             executeSqlFile(conn, "/sql/migrations/v017_project_members.sql");
             executeSqlFile(conn, "/sql/migrations/v018_workspace.sql");
+            executeSqlFile(conn, "/sql/migrations/v019_project_reviews.sql");
+            executeSqlFile(conn, "/sql/migrations/v020_scenario_selection.sql");
 
             // I preserve my original fictional employee.
             addUserSql = SqlLoader.loadSql(ADD_USER_FILE);

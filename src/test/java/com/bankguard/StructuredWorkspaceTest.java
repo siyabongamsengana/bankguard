@@ -4,6 +4,8 @@ import com.bankguard.database.DatabaseManager;
 import com.bankguard.security.SecuritySetup;
 import com.bankguard.security.SessionManager;
 import com.bankguard.service.GrcProjectService;
+import com.bankguard.service.ProjectReviews;
+import com.bankguard.service.WorkspaceScenario;
 import com.bankguard.service.StructuredWorkspace;
 import com.bankguard.service.StructuredWorkspace.Entry;
 import com.bankguard.web.WebAccountProvisioning;
@@ -23,6 +25,9 @@ public class StructuredWorkspaceTest {
     private static final String PASSWORD = "Example-Local-Register-Password";
     private StructuredWorkspace workspace;
     private StructuredWorkspace other;
+    private SessionManager ownerSession;
+    private SessionManager reviewerSession;
+    private SessionManager outsiderSession;
 
     @Before public void prepare() throws Exception {
         System.setProperty("bankguard.db.url", "jdbc:sqlite:" + directory.newFile("structured.db"));
@@ -31,12 +36,16 @@ public class StructuredWorkspaceTest {
         SecuritySetup.initialiseRoles();
         WebAccountProvisioning.firstAdministrator("Owner", "record-owner", PASSWORD.toCharArray());
         var session = login("record-owner");
+        ownerSession = session;
         WebAccountProvisioning.createEmployee(session,"Auditor","record-auditor",PASSWORD.toCharArray(),"INTERNAL_AUDITOR");
         var projects = new GrcProjectService(session,true);
         assertTrue(projects.createProject("Structured", "Demo", "PCI DSS").contains("success"));
         assertTrue(projects.createProject("Second project", "Demo", "PCI DSS").contains("success"));
         workspace = new StructuredWorkspace(session);
-        other = new StructuredWorkspace(login("record-auditor"));
+        outsiderSession = login("record-auditor");
+        other = new StructuredWorkspace(outsiderSession);
+        WebAccountProvisioning.createEmployee(session,"Reviewer","record-reviewer",PASSWORD.toCharArray(),"INDEPENDENT_REVIEWER");
+        reviewerSession = login("record-reviewer");
     }
 
     @After public void restoreProperty() {
@@ -85,6 +94,97 @@ public class StructuredWorkspaceTest {
                 null,null,null,null,0,null);
         workspace.save(1,action,List.of(scope),Map.of());
         assertEquals(1,workspace.overview(1).overdue());
+    }
+
+    @Test public void requiresIndependentVerificationOfTheCurrentPackageBeforeClosure() throws Exception {
+        var owner = new ProjectReviews(ownerSession);
+        var reviewer = new ProjectReviews(reviewerSession);
+        var outsider = new ProjectReviews(outsiderSession);
+        int finding = workspace.save(1,entry("finding","F-1","Open","Exception"),List.of(),Map.of());
+        assertThrows(IllegalArgumentException.class,() -> owner.changeClosure(1,finding,true,"Premature"));
+        assertThrows(IllegalArgumentException.class,() -> owner.request(1,finding,"record-reviewer"));
+        Entry action = new Entry(0,"remediation","ACT","Fix","Implemented fix","IT","","2024-01-10","Implemented",null,
+                null,null,null,null,0,null);
+        int actionId = workspace.save(1,action,List.of(finding),Map.of());
+        assertThrows(IllegalArgumentException.class,() -> owner.request(1,finding,"record-reviewer"));
+        int evidence = workspace.save(1,entry("evidence","E-1","Collected","Change evidence"),
+                List.of(actionId),Map.of());
+        owner.request(1,finding,"record-reviewer");
+        int first = reviewer.inbox().get(0).id();
+        assertThrows(SecurityException.class,outsider::inbox);
+        assertThrows(SecurityException.class,() -> new StructuredWorkspace(reviewerSession).detail(1,finding));
+        assertThrows(SecurityException.class,() -> owner.decide(first,"Verified","Self-review"));
+        assertThrows(SecurityException.class,() -> outsider.decide(first,"Verified","Wrong reviewer"));
+        reviewer.decide(first,"Verified","Initial review");
+        var record = workspace.detail(1,evidence).entry();
+        Entry changed = new Entry(evidence,record.kind(),record.reference(),record.title(),"Revised evidence",
+                record.owner(),record.requirement(),record.due(),record.status(),null,null,null,null,null,record.revision(),null);
+        workspace.save(1,changed,List.of(actionId),Map.of());
+        assertThrows(IllegalArgumentException.class,() -> owner.changeClosure(1,finding,true,"Stale approval"));
+        owner.request(1,finding,"record-reviewer");
+        int second = reviewer.inbox().get(0).id();
+        reviewer.decide(second,"Verified","Revised evidence reviewed");
+        owner.changeClosure(1,finding,true,"Verified package");
+        assertEquals("Closed",workspace.detail(1,finding).entry().status());
+        assertEquals(0,workspace.overview(1).openFindings());
+        owner.changeClosure(1,finding,false,"New exception reported");
+        assertEquals("Reopened",workspace.detail(1,finding).entry().status());
+        assertThrows(IllegalArgumentException.class,() -> owner.changeClosure(1,finding,true,"Old review"));
+    }
+
+    @Test public void allAdditionalScenarioDefinitionsPersistAndRequireLinkedDeliverables() throws Exception {
+        var projects = new GrcProjectService(ownerSession,true);
+        int project = 2;
+        for (var scenario : WorkspaceScenario.LIBRARY.subList(1,WorkspaceScenario.LIBRARY.size())) {
+            final int id=project;
+            if (id>2) assertTrue(projects.createProject(scenario.title(),"Fictional","Learning").contains("success"));
+            workspace.selectScenario(id,scenario.key());
+            assertEquals(scenario.key(),new StructuredWorkspace(ownerSession).scenario(id).key());
+            int previous=0;
+            for (int i=0;i<scenario.stages().size();i++) {
+                var stage=scenario.stages().get(i);
+                String status=StructuredWorkspace.statuses(stage.register()).get(1);
+                int record=workspace.save(id,entry(stage.register(),"STAGE-"+i,status,stage.document()),
+                        previous==0 ? List.of() : List.of(previous),Map.of());
+                workspace.advance(id,i,record,stage.principle());
+                previous=record;
+            }
+            assertEquals(3,new StructuredWorkspace(ownerSession).responses(id).size());
+            assertThrows(IllegalArgumentException.class,() -> workspace.selectScenario(id,WorkspaceScenario.KEY));
+            project++;
+        }
+    }
+
+    @Test public void paginatesARealisticLargeWorkspace() throws Exception {
+        long start=System.nanoTime();
+        int previous=0;
+        Map<String,Integer> volumes=Map.of("risk",100,"control",200,"evidence",300,"finding",100,"remediation",200);
+        for (var volume : volumes.entrySet()) {
+            for (int i=0;i<volume.getValue();i++) {
+                String status=volume.getKey().equals("remediation") ? "Draft" : StructuredWorkspace.statuses(volume.getKey()).get(1);
+                previous=workspace.save(1,entry(volume.getKey(),volume.getKey()+"-"+i,status,"Assessment detail. ".repeat(160)),
+                        previous==0 ? List.of() : List.of(previous),Map.of());
+            }
+        }
+        assertEquals(volumes,workspace.overview(1).totals());
+        assertEquals(25,workspace.list(1,"evidence","","",275).size());
+        assertEquals(1,workspace.detail(1,900).links().size());
+        assertEquals(25,workspace.history(1,875).size());
+        System.out.printf("900-record service fixture with links and history: %.2f seconds%n",(System.nanoTime()-start)/1e9);
+    }
+
+    @Test public void dashboardAndCsvOnlyExposeOwnedRecordsAndEscapeSpreadsheetFormulas() throws Exception {
+        workspace.save(1,entry("finding","EX-1","Open","=2+2"),List.of(),Map.of());
+        workspace.save(1,entry("evidence","REQ-1","Requested","Request sample"),List.of(),Map.of());
+        assertEquals(1,workspace.dashboard().openFindings());
+        assertEquals(1,workspace.dashboard().evidenceRequests());
+        assertEquals(0,other.dashboard().openFindings());
+        var output=new java.io.StringWriter();
+        workspace.exportCsv(1,"finding",output);
+        assertTrue(output.toString().contains("\"'=2+2\""));
+        assertTrue(output.toString().contains("EX-1"));
+        assertFalse(output.toString().contains("REQ-1"));
+        assertThrows(SecurityException.class,() -> other.exportCsv(1,"finding",new java.io.StringWriter()));
     }
 
     private static Entry entry(String kind,String reference,String status,String narrative) {
