@@ -2,19 +2,23 @@
 package com.bankguard.service;
 
 // ============================================================
-// BANKGUARD v1.2 - REMEDIATION VERIFICATION SERVICE
+// BANKGUARD v1.4 - SECURED REMEDIATION VERIFICATION SERVICE
 // ============================================================
 
 // ============================================================
 // IMPORTS
 // ============================================================
 
-// I import my verification model and repository.
-// I use these to validate independent review decisions.
-
+// I use my existing verification model and repository.
 import com.bankguard.model.RemediationVerification;
 import com.bankguard.repository.RemediationVerificationRepository;
 
+// I use authenticated identity and permissions.
+import com.bankguard.security.SessionManager;
+import com.bankguard.security.AuthorizationService;
+import com.bankguard.security.Permission;
+
+// I handle database errors and verification history.
 import java.io.IOException;
 import java.sql.SQLException;
 import java.util.List;
@@ -25,45 +29,88 @@ public class RemediationVerificationService {
     // 1. DECLARATIONS
     // ========================================================
 
-    // I use this repository to save independent
-    // verification decisions and retrieve their history.
+    // I use my repository to save and retrieve
+    // independent remediation verification records.
     private final RemediationVerificationRepository
             verificationRepository;
+
+    // I check whether the signed-in employee
+    // has permission to verify remediation.
+    private final AuthorizationService authorization;
 
     // ========================================================
     // 2. INITIALISATION
     // ========================================================
 
-    public RemediationVerificationService() {
+    public RemediationVerificationService(
+            SessionManager sessions) {
 
-        // I prepare the repository used to manage
-        // independent remediation verification.
+        // ========== VALIDATION ==========
+
+        // I require the actual application session
+        // before allowing remediation verification.
+        if (sessions == null) {
+
+            throw new IllegalArgumentException(
+                    "Session manager is required."
+            );
+        }
+
+        // ========== INITIALISATION ==========
+
         verificationRepository =
                 new RemediationVerificationRepository();
+
+        authorization = new AuthorizationService(sessions);
     }
 
     // ========================================================
-    // 3. RECORDING AN INDEPENDENT VERIFICATION
+    // 3. TEMPORARY LEGACY CONSTRUCTOR
+    // ========================================================
+
+    @Deprecated
+    public RemediationVerificationService() {
+
+        // I retain this constructor while older
+        // BankGuard classes are being migrated.
+        // It cannot authorise verification decisions.
+        verificationRepository =
+                new RemediationVerificationRepository();
+
+        authorization = null;
+    }
+
+    // ========================================================
+    // 4. VERIFYING REMEDIATION SECURELY
     // ========================================================
 
     public String verifyFinding(
             int findingId,
-            int reviewerId,
             String decision,
             String evidenceAssessment,
             String notes) {
 
         // ========== DECLARATIONS ==========
 
+        SessionManager.Identity reviewer;
         String validDecision;
         int rowsInserted;
 
-        // ========== INITIALISATION ==========
-
-        validDecision = null;
-        rowsInserted = 0;
-
         // ========== VALIDATION ==========
+
+        // I reject verification without an
+        // authenticated security context.
+        if (authorization == null) {
+
+            return "Verification rejected: "
+                    + "authentication required.";
+        }
+
+        // I check whether the signed-in employee
+        // has independent-verification permission.
+        reviewer = authorization.requirePermission(
+                Permission.VERIFY_REMEDIATION
+        );
 
         // I require a valid finding ID.
         if (findingId <= 0) {
@@ -71,15 +118,14 @@ public class RemediationVerificationService {
             return "Invalid finding ID.";
         }
 
-        // I require a valid employee ID
-        // for the independent reviewer.
-        if (reviewerId <= 0) {
+        // ========== INITIALISATION ==========
 
-            return "Invalid reviewer ID.";
-        }
+        validDecision = null;
+        rowsInserted = 0;
 
-        // I only accept the two verification
-        // decisions supported by BankGuard.
+        // ========== PROCESSING ==========
+
+        // I only accept decisions supported by BankGuard.
         if (decision != null) {
 
             switch (decision.trim().toLowerCase()) {
@@ -95,27 +141,28 @@ public class RemediationVerificationService {
             }
         }
 
+        // ========== VALIDATION ==========
+
         if (validDecision == null) {
 
-            return "Invalid decision. Choose Verified or Rejected.";
+            return "Invalid decision. "
+                    + "Choose Verified or Rejected.";
         }
 
-        // I require a written evaluation
-        // of the remediation evidence.
+        // I require a written assessment of the evidence.
         if (evidenceAssessment == null
                 || evidenceAssessment.isBlank()) {
 
             return "Evidence assessment is required.";
         }
 
-        // I require an explanation of why
-        // the reviewer made this decision.
+        // I require written verification notes.
         if (notes == null || notes.isBlank()) {
 
             return "Verification notes are required.";
         }
 
-        // I limit the length of my written records.
+        // I limit the length of written records.
         if (evidenceAssessment.trim().length() > 3000) {
 
             return "Evidence assessment is too long.";
@@ -126,22 +173,25 @@ public class RemediationVerificationService {
             return "Verification notes are too long.";
         }
 
-        // ========== PROCESSING ==========
+        // ========== DATABASE PROCESSING ==========
 
         try {
 
-            // I ask the repository to check:
+            // I obtain the reviewer ID from the
+            // authenticated employee session.
+            //
+            // My existing repository still checks:
             // 1. The finding exists and is not closed.
             // 2. The reviewer is a registered employee.
             // 3. The reviewer is not the finding owner.
             // 4. The reviewer did not perform remediation.
-            // 5. All actions are completed before approval.
-            // 6. A successful verification is not duplicated.
+            // 5. Corrective actions have been completed.
+            // 6. Duplicate successful verification is blocked.
 
             rowsInserted =
                     verificationRepository.registerVerification(
                             findingId,
-                            reviewerId,
+                            reviewer.employeeId(),
                             validDecision,
                             evidenceAssessment.trim(),
                             notes.trim()
@@ -161,22 +211,44 @@ public class RemediationVerificationService {
 
         } catch (IllegalArgumentException e) {
 
-            // I explain why BankGuard rejected
-            // the verification attempt.
+            // I explain why the verification
+            // was rejected by the business rules.
             return "Verification rejected: "
                     + e.getMessage();
 
         } catch (SQLException | IOException e) {
 
-            // I report database problems without
-            // incorrectly recording a successful review.
-            return "Remediation verification failed: "
-                    + e.getMessage();
+            // I avoid exposing database details
+            // to an employee using the application.
+            return "Remediation verification failed.";
         }
     }
 
     // ========================================================
-    // 4. VIEWING VERIFICATION HISTORY
+    // 5. BLOCKING MANUALLY SUPPLIED REVIEWER IDS
+    // ========================================================
+
+    @Deprecated
+    public String verifyFinding(
+            int findingId,
+            int reviewerId,
+            String decision,
+            String evidenceAssessment,
+            String notes) {
+
+        // I reject the old method because a caller
+        // could supply another employee's ID.
+        //
+        // I keep this method temporarily so older
+        // BankGuard classes can still compile.
+
+        return "Verification rejected: "
+                + "authentication required. "
+                + "Use the authenticated workflow.";
+    }
+
+    // ========================================================
+    // 6. RETRIEVING VERIFICATION HISTORY
     // ========================================================
 
     public List<RemediationVerification>
@@ -185,17 +257,31 @@ public class RemediationVerificationService {
 
         // ========== VALIDATION ==========
 
-        // I require a valid finding ID.
+        // I require an authenticated security context.
+        if (authorization == null) {
+
+            throw new SecurityException(
+                    "Authentication required."
+            );
+        }
+
+        // I require permission to view GRC records.
+        authorization.requirePermission(
+                Permission.VIEW_GRC_RECORDS
+        );
+
+        // I reject invalid finding identifiers.
         if (findingId <= 0) {
 
             throw new IllegalArgumentException(
-                    "Finding ID must be greater than zero.");
+                    "Finding ID must be greater than zero."
+            );
         }
 
         // ========== PROCESSING ==========
 
-        // I retrieve all recorded verification attempts.
-        // This includes rejected and successful decisions.
+        // I retrieve the verification history
+        // linked to the selected finding.
         return verificationRepository
                 .findVerificationsByFinding(findingId);
     }

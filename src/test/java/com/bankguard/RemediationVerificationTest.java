@@ -177,9 +177,9 @@ public class RemediationVerificationTest extends TestCase {
 
         // I prepare the services being tested.
         verificationService =
-                new RemediationVerificationService();
+                new AuthenticatedLegacyTestServices.Verifications();
 
-        actionService = new RemediationActionService();
+        actionService = new AuthenticatedLegacyTestServices.Remediation();
     }
 
     // ========================================================

@@ -100,21 +100,21 @@ public class BankingGrcWorkflowTest extends TestCase {
         prepareBankingScenario();
 
         // I initialise my GRC services.
-        controlTestService = new ControlTestService();
+        controlTestService = new AuthenticatedLegacyTestServices.ControlTests();
 
-        evidenceService = new EvidenceService();
+        evidenceService = new AuthenticatedLegacyTestServices.EvidenceRecords();
 
         assessmentReviewService =
-                new AssessmentReviewService();
+                new AuthenticatedLegacyTestServices.Reviews();
 
-        findingService = new FindingService();
+        findingService = new AuthenticatedLegacyTestServices.Findings();
 
-        actionService = new RemediationActionService();
+        actionService = new AuthenticatedLegacyTestServices.Remediation();
 
         verificationService =
-                new RemediationVerificationService();
+                new AuthenticatedLegacyTestServices.Verifications();
 
-        closureService = new FindingClosureService();
+        closureService = new AuthenticatedLegacyTestServices.Closures();
     }
 
     // ========================================================

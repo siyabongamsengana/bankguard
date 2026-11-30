@@ -2,14 +2,20 @@
 package com.bankguard.service;
 
 // ============================================================
-// BANKGUARD v1.2 - FINDING CLOSURE SERVICE
+// BANKGUARD v1.4 - SECURED FINDING CLOSURE SERVICE
 // ============================================================
 
 // ============================================================
 // IMPORTS
 // ============================================================
 
+// I use the existing finding closure repository.
 import com.bankguard.repository.FindingClosureRepository;
+
+// I use authenticated identity and access control.
+import com.bankguard.security.SessionManager;
+import com.bankguard.security.AuthorizationService;
+import com.bankguard.security.Permission;
 
 import java.io.IOException;
 import java.sql.SQLException;
@@ -22,81 +28,113 @@ public class FindingClosureService {
 
     private final FindingClosureRepository closureRepository;
 
+    private final AuthorizationService authorization;
+
     // ========================================================
     // 2. INITIALISATION
     // ========================================================
 
-    public FindingClosureService() {
+    public FindingClosureService(
+            SessionManager sessions) {
 
-        // I prepare the repository responsible
-        // for enforcing closure conditions.
+        // ========== VALIDATION ==========
+
+        if (sessions == null) {
+
+            throw new IllegalArgumentException(
+                    "Session manager is required."
+            );
+        }
+
+        // ========== INITIALISATION ==========
+
         closureRepository = new FindingClosureRepository();
+
+        authorization = new AuthorizationService(sessions);
     }
 
     // ========================================================
-    // 3. CLOSING A REMEDIATED FINDING
+    // 3. TEMPORARY LEGACY CONSTRUCTOR
+    // ========================================================
+
+    @Deprecated
+    public FindingClosureService() {
+
+        // I retain this constructor during migration,
+        // but it cannot authorise finding closure.
+        closureRepository = new FindingClosureRepository();
+
+        authorization = null;
+    }
+
+    // ========================================================
+    // 4. CLOSING A VERIFIED FINDING SECURELY
     // ========================================================
 
     public String closeFinding(
             int findingId,
-            int closedBy,
             String closureNotes) {
 
         // ========== DECLARATIONS ==========
 
+        SessionManager.Identity employee;
+
         int rowsUpdated;
-
-        // ========== INITIALISATION ==========
-
-        rowsUpdated = 0;
 
         // ========== VALIDATION ==========
 
-        // I require a valid finding ID.
+        // I reject closure without an authenticated
+        // security context.
+        if (authorization == null) {
+
+            return "Finding closure rejected: "
+                    + "authentication required.";
+        }
+
+        // I require senior closure permission.
+        employee = authorization.requirePermission(
+                Permission.CLOSE_FINDING
+        );
+
         if (findingId <= 0) {
 
             return "Invalid finding ID.";
         }
 
-        // I require a registered employee to report
-        // the formal closure decision.
-        if (closedBy <= 0) {
-
-            return "Invalid closure employee ID.";
-        }
-
-        // I require a written closure justification.
+        // I require written justification.
         if (closureNotes == null
                 || closureNotes.isBlank()) {
 
             return "Closure notes are required.";
         }
 
-        // I limit the length of the justification.
         if (closureNotes.trim().length() > 3000) {
 
             return "Closure notes cannot exceed "
                     + "3000 characters.";
         }
 
+        // ========== INITIALISATION ==========
+
+        rowsUpdated = 0;
+
         // ========== PROCESSING ==========
 
         try {
 
-            // I let my repository confirm:
-            // 1. The finding exists and is not closed.
-            // 2. The closure employee is registered.
-            // 3. All corrective actions are completed.
-            // 4. Every action has an evidence reference.
-            // 5. The latest independent verification
-            //    decision is Verified.
+            // I use the employee ID obtained from
+            // the authenticated session.
             //
-            // I save the closure record and status
-            // change in the same database transaction.
+            // My existing repository still checks:
+            // 1. The finding exists and is open.
+            // 2. Corrective actions are complete.
+            // 3. Supporting evidence is recorded.
+            // 4. Independent verification succeeded.
+            // 5. The closure is recorded atomically.
 
             rowsUpdated = closureRepository.closeFinding(
                     findingId,
-                    closedBy,
+                    employee.employeeId(),
                     closureNotes.trim()
             );
 
@@ -118,8 +156,24 @@ public class FindingClosureService {
 
         } catch (SQLException | IOException e) {
 
-            return "Finding closure failed: "
-                    + e.getMessage();
+            return "Finding closure failed.";
         }
+    }
+
+    // ========================================================
+    // 5. BLOCKING MANUALLY SUPPLIED CLOSURE IDS
+    // ========================================================
+
+    @Deprecated
+    public String closeFinding(
+            int findingId,
+            int closedBy,
+            String closureNotes) {
+
+        // I reject the old method because callers
+        // could supply another employee's ID.
+        return "Finding closure rejected: "
+                + "authentication required. "
+                + "Use the authenticated workflow.";
     }
 }

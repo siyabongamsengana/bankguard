@@ -2,19 +2,23 @@
 package com.bankguard.service;
 
 // ============================================================
-// BANKGUARD v1.1 - CONTROL TEST SERVICE
+// BANKGUARD v1.4 - SECURED CONTROL TEST SERVICE
 // ============================================================
 
 // ============================================================
 // IMPORTS
 // ============================================================
 
-// I use my repositories to check controls and employees.
-// I save and retrieve assessments of security controls.
-
+// I use my existing control assessment model and repository.
 import com.bankguard.model.ControlTest;
+import com.bankguard.model.Control;
 import com.bankguard.repository.ControlTestRepository;
 import com.bankguard.repository.EmployeeRepository;
+
+// I verify the employee through the authentication session.
+import com.bankguard.security.SessionManager;
+import com.bankguard.security.AuthorizationService;
+import com.bankguard.security.Permission;
 
 import java.io.IOException;
 import java.sql.SQLException;
@@ -27,26 +31,53 @@ public class ControlTestService {
     // ========================================================
 
     private final ControlTestRepository testRepository;
-
-    // I use this service to check registered controls.
     private final ControlService controlService;
-
-    // I verify the employee ID supplied by the tester.
     private final EmployeeRepository employeeRepository;
+
+    private final AuthorizationService authorization;
 
     // ========================================================
     // 2. INITIALISATION
     // ========================================================
 
-    public ControlTestService() {
+    public ControlTestService(SessionManager sessions) {
+
+        // ========== VALIDATION ==========
+
+        if (sessions == null) {
+
+            throw new IllegalArgumentException(
+                    "Session manager is required."
+            );
+        }
+
+        // ========== INITIALISATION ==========
 
         testRepository = new ControlTestRepository();
-        controlService = new ControlService();
+        controlService = new ControlService(sessions);
         employeeRepository = new EmployeeRepository();
+
+        authorization = new AuthorizationService(sessions);
     }
 
     // ========================================================
-    // 3. REGISTERING A CONTROL TEST
+    // 3. SUPPORTING LEGACY DEPENDENCIES
+    // ========================================================
+
+    @Deprecated
+    public ControlTestService() {
+
+        // I retain the constructor during migration.
+        // It cannot authorise new control assessments.
+        testRepository = new ControlTestRepository();
+        controlService = new ControlService();
+        employeeRepository = new EmployeeRepository();
+
+        authorization = null;
+    }
+
+    // ========================================================
+    // 4. RECORDING AN AUTHENTICATED CONTROL TEST
     // ========================================================
 
     public String registerControlTest(
@@ -54,56 +85,51 @@ public class ControlTestService {
             String testProcedure,
             String assessmentPeriod,
             String testResults,
-            String conclusion,
-            int testedBy) {
+            String conclusion) {
 
         // ========== DECLARATIONS ==========
 
+        SessionManager.Identity employee;
         String validConclusion;
         int rowsInserted;
 
-        // ========== INITIALISATION ==========
-
-        validConclusion = null;
-        rowsInserted = 0;
-
         // ========== VALIDATION ==========
 
-        // I need a valid control ID.
+        // I reject requests without a security context.
+        if (authorization == null) {
+
+            return "Control test rejected: "
+                    + "authentication required.";
+        }
+
+        // I confirm the employee is authorised
+        // to record control assessments.
+        employee = authorization.requirePermission(
+                Permission.RECORD_ASSESSMENT
+        );
+
         if (controlId <= 0) {
 
             return "Invalid control ID.";
         }
 
-        // I require a documented testing procedure.
         if (testProcedure == null
                 || testProcedure.isBlank()) {
 
             return "Test procedure is required.";
         }
 
-        // I need to know the period covered by the test.
         if (assessmentPeriod == null
                 || assessmentPeriod.isBlank()) {
 
             return "Assessment period is required.";
         }
 
-        // I record observations even when no exceptions
-        // were found or the results are inconclusive.
         if (testResults == null || testResults.isBlank()) {
 
             return "Test observations or results are required.";
         }
 
-        // I require an employee ID for the person
-        // reporting that they performed the assessment.
-        if (testedBy <= 0) {
-
-            return "Invalid tester employee ID.";
-        }
-
-        // I limit the length of my assessment fields.
         if (testProcedure.trim().length() > 3000) {
 
             return "Test procedure cannot exceed "
@@ -122,7 +148,15 @@ public class ControlTestService {
                     + "5000 characters.";
         }
 
-        // I only accept conclusions defined in my database.
+        // ========== INITIALISATION ==========
+
+        validConclusion = null;
+        rowsInserted = 0;
+
+        // ========== PROCESSING ==========
+
+        // I only accept conclusions supported
+        // by my existing BankGuard database.
         if (conclusion != null) {
 
             switch (conclusion.trim().toLowerCase()) {
@@ -150,32 +184,33 @@ public class ControlTestService {
                     + "Effective, Ineffective or Inconclusive.";
         }
 
-        // ========== PROCESSING ==========
+        // ========== DATABASE PROCESSING ==========
 
         try {
 
-            // I check that the control is registered.
+            // I confirm the selected control exists.
             if (!controlService.controlExists(controlId)) {
 
                 return "Control not found. "
                         + "Register the control first.";
             }
 
-            // I confirm the reported tester is registered.
-            if (!employeeRepository.employeeExists(testedBy)) {
+            // I confirm the authenticated employee
+            // still has a registered employee record.
+            if (!employeeRepository.employeeExists(
+                    employee.employeeId())) {
 
-                return "Tester not found. "
-                        + "Choose a registered employee.";
+                return "Authenticated employee not found.";
             }
 
-            // I save my assessment in the database.
+            // I store the verified employee as the tester.
             rowsInserted = testRepository.registerControlTest(
                     controlId,
                     testProcedure.trim(),
                     assessmentPeriod.trim(),
                     testResults.trim(),
                     validConclusion,
-                    testedBy
+                    employee.employeeId()
             );
 
             // ========== OUTPUT ==========
@@ -191,13 +226,32 @@ public class ControlTestService {
 
         } catch (SQLException | IOException e) {
 
-            return "Control test registration failed: "
-                    + e.getMessage();
+            return "Control test registration failed.";
         }
     }
 
     // ========================================================
-    // 4. VIEWING PREVIOUS TESTS FOR ONE CONTROL
+    // 5. BLOCKING THE OLD MANUAL TESTER ID METHOD
+    // ========================================================
+
+    @Deprecated
+    public String registerControlTest(
+            int controlId,
+            String testProcedure,
+            String assessmentPeriod,
+            String testResults,
+            String conclusion,
+            int testedBy) {
+
+        // I reject manual tester IDs because they
+        // do not prove who performed the assessment.
+        return "Control test rejected: "
+                + "authentication required. "
+                + "Use the authenticated workflow.";
+    }
+
+    // ========================================================
+    // 6. VIEWING PREVIOUS CONTROL TESTS
     // ========================================================
 
     public List<ControlTest> getTestsByControl(int controlId)
@@ -205,10 +259,23 @@ public class ControlTestService {
 
         // ========== VALIDATION ==========
 
+        // I require authenticated read permission.
+        if (authorization == null) {
+
+            throw new SecurityException(
+                    "Authentication required."
+            );
+        }
+
+        authorization.requirePermission(
+                Permission.VIEW_GRC_RECORDS
+        );
+
         if (controlId <= 0) {
 
             throw new IllegalArgumentException(
-                    "Control ID must be greater than zero.");
+                    "Control ID must be greater than zero."
+            );
         }
 
         // ========== OUTPUT ==========
@@ -217,7 +284,7 @@ public class ControlTestService {
     }
 
     // ========================================================
-    // 5. CHECKING WHETHER A CONTROL TEST EXISTS
+    // 7. CHECKING WHETHER A CONTROL TEST EXISTS
     // ========================================================
 
     public boolean testExists(int testId)
@@ -232,13 +299,10 @@ public class ControlTestService {
 
         // ========== PROCESSING ==========
 
-        // I find the registered controls first.
-        // I then check their recorded assessments.
-        //
-        // This is suitable for my small practice dataset.
-        // Later I can replace it with a direct SQL lookup.
-
-        for (com.bankguard.model.Control control :
+        // I retain this internal lookup because other
+        // existing BankGuard services depend on it.
+        // It does not create or change any records.
+        for (Control control :
                 controlService.getAllControls()) {
 
             for (ControlTest test :

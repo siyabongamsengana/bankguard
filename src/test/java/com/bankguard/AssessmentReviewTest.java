@@ -113,10 +113,10 @@ public class AssessmentReviewTest extends TestCase {
         }
 
         // I prepare the services being tested.
-        controlService = new ControlService();
-        controlTestService = new ControlTestService();
-        evidenceService = new EvidenceService();
-        reviewService = new AssessmentReviewService();
+        controlService = new AuthenticatedLegacyTestServices.Controls();
+        controlTestService = new AuthenticatedLegacyTestServices.ControlTests();
+        evidenceService = new AuthenticatedLegacyTestServices.EvidenceRecords();
+        reviewService = new AuthenticatedLegacyTestServices.Reviews();
     }
 
     // ========================================================

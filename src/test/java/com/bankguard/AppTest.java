@@ -102,10 +102,10 @@ public class AppTest extends TestCase {
         }
 
         // I prepare my services for testing.
-        riskService = new RiskService();
-        controlService = new ControlService();
-        controlTestService = new ControlTestService();
-        evidenceService = new EvidenceService();
+        riskService = new AuthenticatedLegacyTestServices.Risks();
+        controlService = new AuthenticatedLegacyTestServices.Controls();
+        controlTestService = new AuthenticatedLegacyTestServices.ControlTests();
+        evidenceService = new AuthenticatedLegacyTestServices.EvidenceRecords();
     }
 
     // ========================================================
