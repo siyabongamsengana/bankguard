@@ -10,6 +10,7 @@
 INSERT INTO grc_projects (
     project_name,
     description,
-    category
+    category,
+    owner_account_id
 )
-VALUES (?, ?, ?);
+VALUES (?, ?, ?, ?);

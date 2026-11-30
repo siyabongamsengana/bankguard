@@ -14,4 +14,5 @@ SELECT
     status,
     created_at
 FROM grc_projects
+WHERE owner_account_id = ? OR (? AND owner_account_id IS NULL)
 ORDER BY project_id DESC;

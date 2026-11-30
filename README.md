@@ -2,15 +2,28 @@
 
 ### Banking Governance, Risk & Compliance and Business Analysis Learning Platform
 
-**BankGuard** is an AI-assisted educational platform designed to simulate Governance, Risk and Compliance (GRC) activities within the banking and financial services sector.
+**BankGuard** is an AI-assisted, locally hosted learning and portfolio platform for Governance, Risk and Compliance (GRC), IT risk and Business Analysis in banking and financial services.
 
 The project combines business analysis, technology risk management, security controls and software development to demonstrate how organisations can manage risks, document evidence and maintain accountability.
 
-> **Project Status:** Active Development  
-> **Backend:** v1.4 — Implemented and tested  
-> **Web Application:** v1.5 — In Development  
-> **Industry Focus:** Banking and Financial Services  
-> **Environment:** Local Java and SQLite Application
+> **Status:** Working educational prototype · active development  
+> **Platform:** Local browser app and Java console interface  
+> **Stack:** Java 17 · Maven · SQLite · HTML/CSS/JavaScript  
+> **Verification:** 128 automated Java/HTTP tests passed; Chromium acceptance run completed (30 November 2026)  
+> **Scope:** Fictional banking GRC and Business Analysis scenarios
+
+---
+
+## Quick start
+
+1. Install Java 17 and Maven.
+2. Clone this repository and open the project folder.
+3. Run `mvn clean test` to verify the Java and HTTP tests.
+4. Follow [Start BankGuard locally](START_WEB_APP.md) to launch the browser application at `http://127.0.0.1:8080`.
+
+**Explore:** private learning projects and tasks, six guided GRC assignments, saved portfolio work, role-restricted risk workflows, CRO reporting, and owner-only branded PDF exports. The original Java console application remains available.
+
+**Testing limits:** browser acceptance covered Chromium and the IT risk assignment; the remaining five assignments and Firefox/Safari need further browser testing. See the [verification report](docs/web-integration-verification.md).
 
 ---
 
@@ -297,7 +310,7 @@ Examples of learning projects include:
 | AI Governance | Explore AI-related governance risks |
 | Business Analysis | Document requirements and processes |
 
-The web version is being developed to support personal project workspaces and structured learning activities.
+The browser workspace adds account ownership and guided learning activities.
 
 ---
 
@@ -319,7 +332,7 @@ Reports also provide supporting information about finding ownership, severity, d
 
 ### Chief Risk Officer Dashboard
 
-A dedicated CRO web dashboard is planned to present:
+The CRO web dashboard presents:
 
 - Overall risk exposure.
 - High-priority risks and findings.
@@ -328,76 +341,28 @@ A dedicated CRO web dashboard is planned to present:
 - Remediation progress.
 - Items awaiting governance decisions.
 
-The dashboard will build on existing reporting and authorisation services.
+The dashboard builds on existing reporting and authorisation services.
 
 ---
 
 ## 8. BankGuard Web Application
 
-**Version:** 1.5  
-**Status:** In Development
+BankGuard runs locally in a browser. The first administrator provisions employee
+accounts in **People & access**. Each account has its own project workspace,
+project tasks, guided assignments and private portfolio. Project owners can
+share a read-only summary with a named account and revoke access. Only the
+owner can download the project report.
 
-BankGuard is being extended into a local browser-based application.
+The bank-wide GRC workspace uses separate role permissions for risk
+registration, remediation, independent review and formal closure. The CRO
+dashboard uses the existing management reporting service. The platform
+showcase at `/showcase` describes the fictional case studies without accessing
+private projects.
 
-### Design Direction
-
-The web interface follows a minimalist banking-software design.
-
-**Design Principles:**
-
-- Deep navy and muted gold branding.
-- Original BankGuard shield logo.
-- Clean typography.
-- Structured navigation.
-- Responsive layouts.
-- Readable tables.
-- Smooth, subtle animations.
-- Reduced-motion accessibility support.
-
-### Web Development Objectives
-
-#### Account Management
-
-Allow the first administrator to create an account through a protected browser setup process.
-
-Subsequent accounts and permissions will be managed through authorised administrative workflows.
-
-#### Personal Workspace
-
-Allow users to:
-
-- Create GRC projects.
-- Manage tasks.
-- Document assessments.
-- Track progress.
-- Organise practical learning activities.
-
-#### Role-Based Workspaces
-
-Develop interfaces for:
-
-- Risk Analysts
-- IT Operations Managers
-- Independent Reviewers
-- Internal Auditors
-- Chief Risk Officers
-- Administrators
-
-#### Portfolio Showcase
-
-Allow selected fictional case studies and completed learning projects to be presented professionally without exposing private account data.
-
-#### Future Learning Modules
-
-Planned areas include:
-
-- PCI DSS compliance.
-- IT security risk.
-- Third-party risk management.
-- AI governance.
-- Business requirements and process analysis.
-
-These objectives do not all represent completed or fully tested functionality.
+The six guided assignments use simulated evidence. Drafts and submissions are
+saved locally. Feedback describes the rules applied to each response.
+Completed projects can appear in the owner's portfolio and can be exported as
+a branded PDF containing saved work and task progress.
 
 ---
 
@@ -471,7 +436,7 @@ This requirement was translated into validation rules, database operations and a
 
 **Full Case Study:**
 
-[BankGuard Business Analysis](docs/business-analysis/bankguard-business-analysis.md)
+[BankGuard Business Analysis](docs/business%20analysis/bankguard-business-analysis.md)
 
 ---
 
@@ -532,52 +497,35 @@ Run the `com.bankguard.App` main class.
 
 ### Run the Web Application
 
-For the v1.5 web development build, run:
+From the project root, compile the web application and copy its runtime dependencies:
 
-```text
-com.bankguard.web.WebApp
+```sh
+mvn compile org.apache.maven.plugins:maven-dependency-plugin:3.9.0:copy-dependencies -DincludeScope=runtime
+java -cp "target/classes:target/dependency/*" com.bankguard.web.WebApp
 ```
 
-Then open:
+On Windows PowerShell, use `target/classes;target/dependency/*` as the quoted
+classpath. Open <http://127.0.0.1:8080> and create the first administrator on a
+fresh database. Back up any existing SQLite database before starting the upgrade.
+See [Start BankGuard locally](START_WEB_APP.md) for database and browser-test setup.
 
-```text
-http://127.0.0.1:8080
-```
+### Verification of the web integration
 
-The web application is intended to run locally on the user's computer.
+On 30 November 2026, all 128 Maven tests passed with Java 17 on the web integration branch. Chromium acceptance
+covered browser onboarding, login and logout, project and task progress,
+the IT risk assignment, portfolio selection, the GRC workflow, CRO reporting,
+and access denials across roles and project owners. The PDF download contained
+the original BankGuard logo bytes, and Poppler extracted the expected text and
+page numbering. A disposable copy of a database created by `main` passed two
+consecutive upgrades and SQLite integrity and foreign-key checks.
 
-### Testing Status
-
-**v1.4 Backend**
-
-The automated test suite and GitHub checks were reported passing before merging into the main branch.
-
-**v1.5 Web**
-
-Development and integration testing are ongoing.
-
-Full browser onboarding, role-based acceptance testing and end-to-end web workflows still require verification.
+See [release notes](docs/web-integration-release.md) and the
+[verification report](docs/web-integration-verification.md) for tested scope
+and remaining limitations.
 
 ---
 
-## 13. Development Roadmap
-
-| Version | Milestone | Status |
-|---|---|---|
-| v1.0 | Risk management and GRC projects | Implemented |
-| v1.1 | Security controls and evidence | Implemented |
-| v1.2 | Findings, remediation and verification | Implemented |
-| v1.3 | Management reporting | Implemented |
-| v1.4 | Authentication, RBAC and sessions | Merged |
-| v1.5 | Local browser interface | In Development |
-| Future | Browser account creation and personal workspaces | Planned / In Progress |
-| Future | Dedicated CRO dashboard | Planned |
-| Future | PCI DSS learning modules | Planned |
-| Future | Third-party risk and AI governance | Planned |
-
----
-
-## 14. Current Limitations
+## 13. Current Limitations
 
 BankGuard remains an educational prototype.
 
@@ -585,7 +533,8 @@ Current limitations include:
 
 - No secure evidence-file storage.
 - No independent verification of evidence authenticity.
-- Incomplete web onboarding and acceptance testing.
+- Existing unowned project records remain accessible through the authorised console workflow.
+- Project sharing covers summaries and stays within the local application.
 - No production security assessment.
 - No formal user acceptance testing with real banking stakeholders.
 - No certification as a compliance assessment platform.
@@ -594,7 +543,7 @@ BankGuard must not be treated as production-ready financial services software.
 
 ---
 
-## 15. My Involvement and AI Assistance
+## 14. My Involvement and AI Assistance
 
 BankGuard is an **AI-assisted development project**.
 
@@ -618,7 +567,7 @@ I welcome constructive feedback from professionals working in banking GRC, techn
 
 ---
 
-## 16. Disclaimer
+## 15. Disclaimer
 
 BankGuard is an independent educational and portfolio project.
 
