@@ -39,7 +39,7 @@ import java.util.concurrent.ExecutorService;
 public final class LocalWebServer {
     private static final String COOKIE = "bankguard_web_session";
     private static final SecureRandom RANDOM = new SecureRandom();
-    private static final int MAX_FORM_BYTES = 262144;
+    private static final int MAX_FORM_BYTES = 1024 * 1024;
     private final HttpServer server;
     private final ExecutorService executor;
     private final Map<String, BrowserSession> sessions = new ConcurrentHashMap<>();
@@ -158,6 +158,16 @@ public final class LocalWebServer {
                 } catch (IllegalArgumentException ex) {
                     respond(e,400,"text/plain; charset=UTF-8",ex.getMessage());
                 }
+                return;
+            }
+            if (path.equals("/review-evidence") && method.equals("GET")) {
+                if (session==null) throw new SecurityException("Authentication required");
+                String query=e.getRequestURI().getRawQuery();
+                var fields=parseForm(query==null ? "" : query);
+                int file=StructuredWorkspacePage.number(fields,"file",0);
+                var download=new ProjectReviews(session.manager()).file(
+                        StructuredWorkspacePage.number(fields,"review",0),file);
+                sendDocument(e,"application/octet-stream","BankGuard-review-file-"+file+download.extension(),download.bytes());
                 return;
             }
             if (path.equals("/project-review") && ("GET".equals(method) || "POST".equals(method))) {
@@ -349,7 +359,9 @@ public final class LocalWebServer {
             try {
                 int record = StructuredWorkspacePage.number(fields,"record",0);
                 if (tab.equals("simulation")) {
-                    if (fields.containsKey("scenario")) {
+                    if ("yes".equals(fields.get("reattempt"))) {
+                        workspace.reattempt(project);
+                    } else if (fields.containsKey("scenario")) {
                         workspace.selectScenario(project,fields.get("scenario"));
                     } else {
                         workspace.advance(project, StructuredWorkspacePage.number(fields,"stage",-1),

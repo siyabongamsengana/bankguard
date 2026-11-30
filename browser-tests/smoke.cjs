@@ -198,8 +198,13 @@ async function structuredSimulation(analyst, admin, reviewer, ops, cro) {
   await reviewer.goto(base + '/project-review');
   await reviewer.getByText('Review package', { exact: true }).click();
   await reviewer.getByText(/IMPLEMENTED-01/).first().waitFor();
+  const delegated=reviewer.getByRole('link', { name: /Download review attachment: implementation.txt/ });
+  const delegatedUrl=new URL(await delegated.getAttribute('href'),base).href;
+  assert.equal(await (await reviewer.request.get(delegatedUrl)).text(),'Retest evidence preserved.');
+  assert.equal((await admin.request.get(delegatedUrl)).status(),403);
   await form(reviewer, '/project-review', { outcome: 'Verified', reason: 'Implementation evidence confirms the retest and corrective action.' }, 'Submit review');
   await reviewer.getByText('Review action saved.', { exact: true }).waitFor();
+  assert.equal((await reviewer.request.get(delegatedUrl)).status(),403);
   await analyst.goto(reviewUrl);
   await analyst.getByText('Close a verified finding', { exact: true }).click();
   const closure = analyst.locator('form').filter({ has: analyst.getByRole('button', { name: 'Close finding', exact: true }) });
@@ -307,6 +312,44 @@ async function additionalScenarios(analyst) {
     await analyst.getByText(/Exercise complete/).waitFor();
   }
   console.log('All six simulation categories passed browser acceptance');
+}
+
+async function specialisedRegisters(analyst, admin) {
+  await workspace(analyst, 'projects', 'My projects');
+  await form(analyst, '/actions/project', { name: 'Domain register exercise', category: 'IT Risk Assessment', description: 'Fictional domains' });
+  await analyst.locator('section.project-panel').filter({
+    has: analyst.getByRole('heading', { name: 'Domain register exercise', exact: true })
+  }).getByRole('link', { name: 'Open GRC workspace' }).click();
+  const id=new URL(analyst.url()).searchParams.get('id');
+  const address=(kind,suffix='') => base+'/project?id='+id+'&tab='+kind+suffix;
+  const rows=[
+    ['vendor','VENDOR-01','Monitoring','Fictional payment processor',''],
+    ['ai','AI-01','Assessment','Fictional fraud model','1'],
+    ['objective','OBJ-01','Active','Improve closure controls',''],
+    ['requirement','REQ-01','Approved','Require independent sign-off','3'],
+    ['change','CHG-01','Implemented','Implement sign-off workflow','4'],
+    ['uat','TEST-01','Accepted','Check sign-off and rejection paths','4']
+  ];
+  for (const [kind,reference,status,title,related] of rows) {
+    await analyst.goto(address(kind,'&new=yes'));
+    await form(analyst,'/project',{reference,status,title,related,narrative:'Fictional project work.'});
+    await analyst.getByText('Saved.',{exact:true}).waitFor();
+  }
+  await analyst.goto(address('trace'));
+  for (const reference of ['REQ-01','OBJ-01','CHG-01','TEST-01']) {
+    await analyst.getByRole('link',{name:reference,exact:true}).waitFor();
+  }
+  await analyst.goto(address('vendor','&record=1'));
+  await form(analyst,'/project',{status:'Offboarded', narrative:'Contract ended; access removal recorded.'});
+  await analyst.getByText('Saved.',{exact:true}).waitFor();
+  await analyst.goto(address('ai','&record=2'));
+  await form(analyst,'/project',{status:'Retired', narrative:'Fraud model decommissioned after monitoring.'});
+  await analyst.getByText('Saved.',{exact:true}).waitFor();
+  assert.equal((await admin.request.get(address('vendor'))).status(),403);
+  const csv=await analyst.request.get(base+'/exports/register.csv?id='+id+'&kind=ai');
+  assert.match(await csv.text(),/Fictional fraud model/);
+  assert.equal((await admin.request.get(base+'/exports/register.csv?id='+id+'&kind=ai')).status(),403);
+  console.log('Vendor, AI, Business Analysis trace matrix and register isolation passed');
 }
 
 async function run() {
@@ -514,6 +557,7 @@ async function run() {
     await signIn(analyst, 'case-analyst', passwordNext);
     await structuredSimulation(analyst, admin, reviewer, ops, cro);
     await additionalScenarios(analyst);
+    await specialisedRegisters(analyst, admin);
     await analyst.getByRole('button', { name: 'Sign out' }).click();
     await analyst.waitForURL('**/login');
     await analyst.goto(base + '/showcase');
@@ -524,6 +568,12 @@ async function run() {
     await workspace(analyst, 'learning', 'Learning dashboard');
     assert.equal(await analyst.getByText('3 of 3 stages', { exact: true }).count(), 5);
     await analyst.getByText('9 of 9 stages', { exact: true }).waitFor();
+    await analyst.getByRole('link',{name:'UDB-BA-001-v1',exact:true}).click();
+    await form(analyst,'/project?reattempt=yes',{},'Start another attempt');
+    await analyst.getByText('0 of 3 stages saved.',{exact:true}).waitFor();
+    await analyst.getByText('Earlier simulation attempts',{exact:true}).waitFor();
+    await analyst.getByText('Earlier simulation attempts',{exact:true}).click();
+    await analyst.getByText(/Attempt .*UDB-BA-001-v1.*Stage 1/).waitFor();
     await workspace(analyst, 'portfolio', 'My portfolio');
     await analyst.getByRole('heading', { name: 'PCI DSS simulation', exact: true }).waitFor();
     console.log('Restart preserved learning and portfolio data');

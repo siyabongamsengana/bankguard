@@ -15,8 +15,9 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 public final class StructuredWorkspace {
-    public static final List<String> REGISTERS = List.of("scope", "risk", "control", "assessment",
-            "evidence", "finding", "remediation", "decision");
+    public static final List<String> REGISTERS = Stream.concat(
+            Stream.of("scope","risk","control","assessment","evidence","finding","remediation","decision"),
+            DomainRegisters.TYPES.stream()).toList();
     public static final int PAGE_SIZE = 25;
     private final SessionManager session;
 
@@ -39,6 +40,7 @@ public final class StructuredWorkspace {
                        Map<String, Integer> totals, int overdue, int openFindings, int highRisks, int pendingEvidence) {}
 
     public static List<Field> fields(String kind) {
+        if (DomainRegisters.TYPES.contains(kind)) return DomainRegisters.fieldsFor(kind);
         return switch (kind) {
             case "scope" -> List.of(new Field("organisation","Organisation"), new Field("boundary","Systems and boundaries"),
                     new Field("exclusions","Exclusions"), new Field("stakeholders","Stakeholders"), new Field("framework","Framework"));
@@ -102,7 +104,7 @@ public final class StructuredWorkspace {
         try (var db = DatabaseManager.connect()) {
             ownership(db, project, actor());
             Map<String, Integer> totals = new LinkedHashMap<>();
-            try (var query = db.prepareStatement("SELECT kind,count(*) FROM workspace_records WHERE project_id=? GROUP BY kind")) {
+            try (var query = db.prepareStatement("SELECT coalesce(d.domain,w.kind),count(*) FROM workspace_records w LEFT JOIN workspace_domains d USING(project_id,record_id) WHERE w.project_id=? GROUP BY 1")) {
                 query.setInt(1, project);
                 try (var rows = query.executeQuery()) {
                     while (rows.next()) totals.put(rows.getString(1), rows.getInt(2));
@@ -133,7 +135,9 @@ public final class StructuredWorkspace {
         try (var db = DatabaseManager.connect()) {
             ownership(db, project, actor());
             try (var query = db.prepareStatement("""
-                    SELECT * FROM workspace_records WHERE project_id=? AND kind=?
+                    SELECT w.*,coalesce(d.domain,w.kind) AS register_kind FROM workspace_records w
+                    LEFT JOIN workspace_domains d USING(project_id,record_id)
+                    WHERE w.project_id=? AND coalesce(d.domain,w.kind)=?
                       AND (?='' OR status=?)
                       AND (?='' OR instr(lower(reference || ' ' || title || ' ' || owner || ' ' || requirement || ' ' || narrative),lower(?))>0)
                     ORDER BY record_id DESC LIMIT ? OFFSET ?
@@ -224,10 +228,18 @@ public final class StructuredWorkspace {
                 query.setObject(12, entry.residualImpact());
                 query.setInt(13, project);
                 query.setInt(14, id);
-                if (entry.id() == 0) query.setString(15, entry.kind());
+                if (entry.id() == 0) query.setString(15, DomainRegisters.TYPES.contains(entry.kind()) ? "scope" : entry.kind());
                 else query.setInt(15, entry.revision());
                 if (query.executeUpdate() != 1) {
                     throw new IllegalArgumentException("This record changed. Reopen it before editing.");
+                }
+            }
+            if (entry.id()==0 && DomainRegisters.TYPES.contains(entry.kind())) {
+                try (var q=db.prepareStatement("INSERT INTO workspace_domains(project_id,record_id,domain) VALUES(?,?,?)")) {
+                    q.setInt(1,project);
+                    q.setInt(2,id);
+                    q.setString(3,entry.kind());
+                    q.executeUpdate();
                 }
             }
             try (var delete = db.prepareStatement("DELETE FROM workspace_links WHERE project_id=? AND record_id=?");
@@ -330,6 +342,71 @@ public final class StructuredWorkspace {
         return items;
     }
 
+    public record AttemptStage(int attempt,String scenario,int stage,String response,String feedback,String snapshot,String archived) {}
+
+    public List<AttemptStage> attempts(int project) throws SQLException {
+        try (var db=DatabaseManager.connect()) {
+            ownership(db,project,actor());
+            return attempts(db,project);
+        }
+    }
+
+    private static List<AttemptStage> attempts(Connection db,int project) throws SQLException {
+        try (var q=db.prepareStatement("""
+                SELECT a.attempt_id,a.scenario,r.stage,r.response,r.feedback,r.record_snapshot,a.archived_at
+                FROM workspace_attempts a JOIN workspace_attempt_responses r USING(attempt_id)
+                WHERE a.project_id=? ORDER BY a.attempt_id DESC,r.stage
+                """)) {
+            q.setInt(1,project);
+            var rows=new ArrayList<AttemptStage>();
+            try (var r=q.executeQuery()) {
+                while (r.next()) rows.add(new AttemptStage(r.getInt(1),r.getString(2),r.getInt(3),r.getString(4),
+                        r.getString(5),r.getString(6),r.getString(7)));
+            }
+            return rows;
+        }
+    }
+
+    public void reattempt(int project) throws SQLException {
+        try (var db=DatabaseManager.connect()) {
+            beginWrite(db,project,actor());
+            var definition=scenario(db,project);
+            var submitted=responses(db,project);
+            if (submitted.size()!=definition.stages().size()) {
+                throw new IllegalArgumentException("Complete the active attempt before starting another.");
+            }
+            try (var q=db.prepareStatement("INSERT INTO workspace_attempts(project_id,scenario) VALUES(?,?)")) {
+                q.setInt(1,project);
+                q.setString(2,definition.key());
+                q.executeUpdate();
+            }
+            int id;
+            try (var q=db.createStatement(); var r=q.executeQuery("SELECT last_insert_rowid()")) {
+                r.next();
+                id=r.getInt(1);
+            }
+            try (var q=db.prepareStatement("INSERT INTO workspace_attempt_responses VALUES(?,?,?,?,?,?,?)")) {
+                for (var response : submitted) {
+                    q.setInt(1,id);
+                    q.setInt(2,response.stage());
+                    q.setInt(3,response.record());
+                    q.setString(4,response.text());
+                    q.setString(5,response.feedback());
+                    q.setString(6,response.date());
+                    q.setString(7,describe(find(db,project,response.record()),readFields(db,project,response.record())));
+                    q.addBatch();
+                }
+                q.executeBatch();
+            }
+            try (var q=db.prepareStatement("DELETE FROM workspace_responses WHERE project_id=? AND scenario=?")) {
+                q.setInt(1,project);
+                q.setString(2,definition.key());
+                if (q.executeUpdate()!=submitted.size()) throw new SQLException("Attempt count changed");
+            }
+            db.commit();
+        }
+    }
+
     public void advance(int project, int stage, int id, String response) throws SQLException {
         if (stage < 0 || response.isBlank() || response.length() > 16000) {
             throw new IllegalArgumentException("Write a response of up to 16,000 characters.");
@@ -348,10 +425,11 @@ public final class StructuredWorkspace {
             }
             List<Entry> links = related(db,project,id,false);
             if (scenario.key().equals(WorkspaceScenario.KEY)) {
-                if (stage == 3 && (!entry.reference().equalsIgnoreCase(WorkspaceScenario.KEY)
+                if (stage == 3 && (!(entry.reference().equalsIgnoreCase(WorkspaceScenario.KEY)
+                        || (!attempts(db,project).isEmpty() && entry.reference().matches("(?i)UDB-PCI-001-R[0-9]+")))
                         || links.stream().noneMatch(link -> link.id() == prior.get(1).record())
                         || links.stream().noneMatch(link -> link.id() == prior.get(2).record()))) {
-                    throw new IllegalArgumentException("Use finding reference UDB-PCI-001 and link the earlier evidence and risk.");
+                    throw new IllegalArgumentException("Use UDB-PCI-001 (or UDB-PCI-001-R followed by a number for a reattempt) and link the earlier evidence and risk.");
                 }
                 if (stage >= 4 && links.stream().noneMatch(link -> link.id() == prior.get(3).record())) {
                     throw new IllegalArgumentException("Link this record to the scenario finding.");
@@ -475,7 +553,9 @@ public final class StructuredWorkspace {
         try (var db=DatabaseManager.connect()) {
             ownership(db,project,actor());
             try (var q=db.prepareStatement("""
-                    SELECT * FROM workspace_records WHERE project_id=? AND kind=? ORDER BY record_id
+                    SELECT w.*,coalesce(d.domain,w.kind) AS register_kind FROM workspace_records w
+                    LEFT JOIN workspace_domains d USING(project_id,record_id)
+                    WHERE w.project_id=? AND coalesce(d.domain,w.kind)=? ORDER BY record_id
                     """)) {
                 q.setInt(1,project);
                 q.setString(2,kind);
@@ -506,7 +586,7 @@ public final class StructuredWorkspace {
     public List<String> report(Connection db, int project) throws SQLException {
         ownership(db, project, actor());
         var lines = new ArrayList<String>();
-        try (var query = db.prepareStatement("SELECT * FROM workspace_records WHERE project_id=? ORDER BY kind,record_id")) {
+        try (var query = db.prepareStatement("SELECT w.*,coalesce(d.domain,w.kind) AS register_kind FROM workspace_records w LEFT JOIN workspace_domains d USING(project_id,record_id) WHERE w.project_id=? ORDER BY register_kind,record_id")) {
             query.setInt(1, project);
             for (Entry entry : read(query)) {
                 var links = related(db,project,entry.id(),false);
@@ -520,6 +600,11 @@ public final class StructuredWorkspace {
             var stage = scenario.stages().get(response.stage());
             lines.add("Fictional simulation / " + stage.title() + "\n" + stage.document()
                     + "\n" + response.text() + "\n" + response.feedback());
+        }
+        for (var stage : attempts(db,project)) {
+            lines.add("EARLIER SIMULATION ATTEMPT " + stage.attempt() + " / " + stage.scenario()
+                    + " / Stage " + (stage.stage()+1) + " / " + stage.archived()
+                    + "\n" + stage.response() + "\n" + stage.feedback() + "\n" + stage.snapshot());
         }
         lines.addAll(ProjectReviews.report(db,project));
         lines.addAll(ProjectAssignments.report(db,project));
@@ -550,6 +635,7 @@ public final class StructuredWorkspace {
     }
 
     public static List<String> statuses(String kind) {
+        if (DomainRegisters.TYPES.contains(kind)) return DomainRegisters.statuses(kind);
         return switch (kind) {
             case "risk" -> List.of("Draft","Open","Treatment planned","Monitoring");
             case "finding" -> List.of("Draft","Open","Under investigation","In remediation","Awaiting verification","Reopened");
@@ -597,7 +683,7 @@ public final class StructuredWorkspace {
     }
 
     static Entry find(Connection db, int project, int id) throws SQLException {
-        try (var q = db.prepareStatement("SELECT * FROM workspace_records WHERE project_id=? AND record_id=?")) {
+        try (var q = db.prepareStatement("SELECT w.*,coalesce(d.domain,w.kind) AS register_kind FROM workspace_records w LEFT JOIN workspace_domains d USING(project_id,record_id) WHERE w.project_id=? AND w.record_id=?")) {
             q.setInt(1, project);
             q.setInt(2, id);
             try (var rows = q.executeQuery()) {
@@ -621,8 +707,8 @@ public final class StructuredWorkspace {
 
     static List<Entry> related(Connection db, int project, int id, boolean reverse) throws SQLException {
         String sql = reverse
-                ? "SELECT r.* FROM workspace_links l JOIN workspace_records r ON r.project_id=l.project_id AND r.record_id=l.record_id WHERE l.project_id=? AND l.related_id=? ORDER BY r.record_id"
-                : "SELECT r.* FROM workspace_links l JOIN workspace_records r ON r.project_id=l.project_id AND r.record_id=l.related_id WHERE l.project_id=? AND l.record_id=? ORDER BY r.record_id";
+                ? "SELECT r.*,coalesce(d.domain,r.kind) AS register_kind FROM workspace_links l JOIN workspace_records r ON r.project_id=l.project_id AND r.record_id=l.record_id LEFT JOIN workspace_domains d ON d.project_id=r.project_id AND d.record_id=r.record_id WHERE l.project_id=? AND l.related_id=? ORDER BY r.record_id"
+                : "SELECT r.*,coalesce(d.domain,r.kind) AS register_kind FROM workspace_links l JOIN workspace_records r ON r.project_id=l.project_id AND r.record_id=l.related_id LEFT JOIN workspace_domains d ON d.project_id=r.project_id AND d.record_id=r.record_id WHERE l.project_id=? AND l.record_id=? ORDER BY r.record_id";
         try (var q = db.prepareStatement(sql)) {
             q.setInt(1, project);
             q.setInt(2, id);
@@ -639,7 +725,7 @@ public final class StructuredWorkspace {
     }
 
     private static Entry entry(ResultSet rows) throws SQLException {
-        return new Entry(rows.getInt("record_id"),rows.getString("kind"),rows.getString("reference"),
+        return new Entry(rows.getInt("record_id"),rows.getString("register_kind"),rows.getString("reference"),
                 rows.getString("title"),rows.getString("narrative"),rows.getString("owner"),
                 rows.getString("requirement"),rows.getString("due_on"),rows.getString("status"),
                 rows.getString("severity"),(Integer) rows.getObject("likelihood"),(Integer) rows.getObject("impact"),

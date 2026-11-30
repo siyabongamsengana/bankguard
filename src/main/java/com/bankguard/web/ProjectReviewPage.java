@@ -52,6 +52,10 @@ final class ProjectReviewPage {
                     .append(esc(review.contents())).append("</p></details>");
             if (!review.reason().isEmpty()) html.append("<p class='record-narrative'>").append(esc(review.reason())).append("</p>");
             if (review.outcome().equals("Pending")) {
+                if (project==0) for (var file : reviews.files(review.id())) {
+                    html.append("<p><a href='/review-evidence?review=").append(review.id()).append("&amp;file=").append(file.id())
+                            .append("'>Download review attachment: ").append(esc(file.name())).append("</a></p>");
+                }
                 html.append(form(project,csrf,project == 0 ? "decide" : "withdraw")).append(hidden("record",review.id()));
                 if (project == 0) html.append("<label class='field'>Outcome<select name='outcome'><option>Rejected</option><option>Verified</option></select></label>");
                 html.append(reason()).append(button(project == 0 ? "Submit review" : "Withdraw request"));

@@ -149,20 +149,24 @@ public final class ProjectDocuments {
                 q.setInt(2,id);
                 try (var row=q.executeQuery()) {
                     if (!row.next()) throw new SecurityException("Document unavailable.");
-                    byte[] bytes=row.getBytes(2);
-                    String digest=row.getString(1);
-                    if (!sha256(bytes).equals(digest)) throw new SQLException("Document integrity check failed");
-                    String extension=switch (row.getString(3)) {
-                        case "application/pdf" -> ".pdf";
-                        case "image/jpeg" -> ".jpg";
-                        case "image/png" -> ".png";
-                        case "text/plain" -> ".txt";
-                        default -> ".bin";
-                    };
-                    return new Download(digest,bytes,extension);
+                    return checkedDownload(row);
                 }
             }
         }
+    }
+
+    static Download checkedDownload(java.sql.ResultSet row) throws SQLException {
+        byte[] bytes=row.getBytes(2);
+        String digest=row.getString(1);
+        if (!sha256(bytes).equals(digest)) throw new SQLException("Document integrity check failed");
+        String extension=switch (row.getString(3)) {
+            case "application/pdf" -> ".pdf";
+            case "image/jpeg" -> ".jpg";
+            case "image/png" -> ".png";
+            case "text/plain" -> ".txt";
+            default -> ".bin";
+        };
+        return new Download(digest,bytes,extension);
     }
 
     public void snapshot(int project,byte[] pdf) throws SQLException {

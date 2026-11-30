@@ -1,6 +1,7 @@
 package com.bankguard.web;
 
 import com.bankguard.service.StructuredWorkspace;
+import com.bankguard.service.DomainRegisters;
 import com.bankguard.service.StructuredWorkspace.Entry;
 import com.bankguard.service.WorkspaceScenario;
 import java.sql.SQLException;
@@ -28,7 +29,7 @@ final class StructuredWorkspacePage {
             throws SQLException {
         var info = workspace.overview(project);
         String tab = query.getOrDefault("tab","overview");
-        if (!NAMES.containsKey(tab)) throw new IllegalArgumentException("Choose a workspace section.");
+        if (!NAMES.containsKey(tab) && !DomainRegisters.NAMES.containsKey(tab) && !tab.equals("trace")) throw new IllegalArgumentException("Choose a workspace section.");
         int page = number(query, "page", 0);
         if (page < 0 || page > 1_000_000) throw new IllegalArgumentException("Invalid page.");
         int offset = page * StructuredWorkspace.PAGE_SIZE;
@@ -44,8 +45,14 @@ final class StructuredWorkspacePage {
                     .append(NAMES.get(section)).append("</a>");
         }
         html.append("<a href='/project-review?id=").append(project).append("'>Independent reviews</a>");
+        for (String domain : DomainRegisters.TYPES) {
+            html.append("<a href='").append(root).append("&amp;tab=").append(domain).append("'")
+                    .append(domain.equals(tab) ? " aria-current='page'" : "").append(">")
+                    .append(DomainRegisters.NAMES.get(domain)).append("</a>");
+        }
+        html.append("<a href='").append(root).append("&amp;tab=trace'>Traceability</a>");
         html.append("<a href='/project-lifecycle?id=").append(project).append("'>Project lifecycle</a>");
-        html.append("</nav><section class='surface project-panel register-panel'><h2>").append(NAMES.get(tab)).append("</h2>");
+        html.append("</nav><section class='surface project-panel register-panel'><h2>").append(NAMES.getOrDefault(tab,DomainRegisters.NAMES.getOrDefault(tab,"Requirements traceability"))).append("</h2>");
         if (error != null) html.append("<p class='notice' role='alert'>").append(esc(error)).append("</p>");
         else if ("yes".equals(query.get("saved"))) html.append("<p class='notice notice-ok' role='status'>Saved.</p>");
         switch (tab) {
@@ -72,10 +79,39 @@ final class StructuredWorkspacePage {
                 }
                 pagination(html, root+"&amp;tab=activity",page,history.size());
             }
+            case "trace" -> trace(html,workspace,project,root,page,offset);
             case "simulation" -> simulation(html,workspace,project,root,csrf);
             default -> register(html,workspace,project,root,tab,query,csrf,page,offset);
         }
         return html.append("</section>").toString();
+    }
+
+    private static void trace(StringBuilder html,StructuredWorkspace workspace,int project,String root,int page,int offset)
+            throws SQLException {
+        var requirements=workspace.list(project,"requirement","","",offset);
+        if (requirements.isEmpty()) { html.append("<p>Add requirements and link objectives, implementation decisions and acceptance tests to build the matrix.</p>"); return; }
+        html.append("<div class='table-scroll'><table><thead><tr><th>Requirement</th><th>Objectives</th><th>Implementation</th><th>Acceptance tests</th></tr></thead><tbody>");
+        for (Entry requirement : requirements.stream().limit(StructuredWorkspace.PAGE_SIZE).toList()) {
+            var detail=workspace.detail(project,requirement.id());
+            var related=java.util.stream.Stream.concat(detail.links().stream(),detail.backlinks().stream()).distinct().toList();
+            html.append("<tr><td><a href='").append(root).append("&amp;tab=requirement&amp;record=")
+                    .append(requirement.id()).append("'>").append(esc(requirement.reference())).append("</a></td>");
+            for (var group : List.of(List.of("objective"),List.of("decision","change"),List.of("uat","assessment"))) {
+                html.append("<td>");
+                boolean found=false;
+                for (Entry record : related) {
+                    if (!group.contains(record.kind())) continue;
+                    html.append("<a href='").append(root).append("&amp;tab=").append(record.kind()).append("&amp;record=")
+                            .append(record.id()).append("'>").append(esc(record.reference())).append("</a> ");
+                    found=true;
+                }
+                if (!found) html.append("Unlinked");
+                html.append("</td>");
+            }
+            html.append("</tr>");
+        }
+        html.append("</tbody></table></div>");
+        pagination(html,root+"&amp;tab=trace",page,requirements.size());
     }
 
     private static void register(StringBuilder html, StructuredWorkspace workspace, int project, String root, String tab,
@@ -156,7 +192,7 @@ final class StructuredWorkspacePage {
                 .append(input("owner","Owner or source",entry.owner(),"text",160))
                 .append(input("requirement","Framework requirement or reference",entry.requirement(),"text",240))
                 .append(input("due","Due date",entry.due(),"date",10));
-        if (List.of("risk","finding").contains(tab)) {
+        if (List.of("risk","finding","vendor","ai").contains(tab)) {
             html.append(select("severity","Severity",entry.severity(),List.of("Low","Medium","High","Critical"),true));
             html.append(score("likelihood","Inherent likelihood",entry.likelihood()))
                     .append(score("impact","Inherent impact",entry.impact()))
@@ -189,6 +225,17 @@ final class StructuredWorkspacePage {
     private static void simulation(StringBuilder html, StructuredWorkspace workspace, int project, String root, String csrf) throws SQLException {
         var responses = workspace.responses(project);
         var scenario=workspace.scenario(project);
+        var attempts=workspace.attempts(project);
+        if (!attempts.isEmpty()) {
+            html.append("<details><summary>Earlier simulation attempts</summary>");
+            for (var stage : attempts) html.append("<details><summary>Attempt ").append(stage.attempt())
+                    .append(" · ").append(esc(stage.scenario())).append(" · Stage ").append(stage.stage()+1)
+                    .append("</summary><p class='record-narrative'>").append(esc(stage.response()))
+                    .append("</p><p class='record-narrative'>").append(esc(stage.feedback()))
+                    .append("</p><p class='record-narrative'>").append(esc(stage.snapshot())).append("</p></details>");
+            html.append("</details>");
+        }
+
         if (responses.isEmpty()) {
             html.append("<h3>Simulation library</h3><form class='register-edit' method='post' action='/project?choose=yes'>")
                     .append(hidden("id",project)).append(hidden("tab","simulation")).append(hidden("csrf",csrf))
@@ -213,10 +260,16 @@ final class StructuredWorkspacePage {
                     .append("&amp;record=").append(response.record()).append("'>Open saved record</a></p></details>");
         }
         if (responses.size() == scenario.stages().size()) {
-            html.append("<p>Exercise complete. Use Reports to export your work and Independent reviews to manage eligible findings.</p>");
+            html.append("<p>Exercise complete. Use Reports to export your work and Independent reviews to manage eligible findings.</p>")
+                    .append("<form method='post' action='/project?reattempt=yes'>").append(hidden("id",project))
+                    .append(hidden("tab","simulation")).append(hidden("csrf",csrf)).append(hidden("reattempt","yes"))
+                    .append("<p>Starting again preserves this attempt and its record snapshots.</p><button class='secondary'>Start another attempt</button></form>");
             return;
         }
         var stage = scenario.stages().get(responses.size());
+        if (!attempts.isEmpty() && scenario.key().equals(WorkspaceScenario.KEY) && responses.size()==3) {
+            html.append("<p>For a new finding in this reattempt, use UDB-PCI-001-R followed by a number.</p>");
+        }
         html.append("<h3>").append(esc(stage.title())).append("</h3><p class='notice'>Fictional document · ")
                 .append(esc(stage.document())).append("</p><p>").append(esc(stage.principle()))
                 .append("</p><p><a href='").append(root).append("&amp;tab=").append(stage.register())

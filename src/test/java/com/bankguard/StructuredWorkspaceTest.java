@@ -261,6 +261,70 @@ public class StructuredWorkspaceTest {
         assertEquals("Superseded by risk edit",owner.list(1).get(0).status());
     }
 
+    @Test public void specialisedRecordsStayLinkedAndAppearInOwnerExports() throws Exception {
+        Entry vendor=new Entry(0,"vendor","V-1","Payment processor","Fictional settlement provider","IT","","2027-03-01",
+                "Monitoring","High",3,4,2,3,0,null);
+        int supplier=workspace.save(1,vendor,List.of(),Map.of("services","Settlement"));
+        int system=workspace.save(1,entry("ai","AI-1","Assessment","Fictional model"),List.of(supplier),Map.of("fairness_assessment","Review cohorts"));
+        int objective=workspace.save(1,entry("objective","OBJ","Active","Reduce errors"),List.of(),Map.of());
+        int requirement=workspace.save(1,entry("requirement","REQ","Proposed","Require sign-off"),List.of(objective),Map.of("priority","High"));
+        int test=workspace.save(1,entry("uat","UAT","Passed","Demonstrated sign-off"),List.of(requirement),Map.of());
+        assertEquals("vendor",workspace.detail(1,system).links().get(0).kind());
+        assertEquals(test,workspace.detail(1,requirement).backlinks().get(0).id());
+        assertTrue(workspace.list(1,"scope","","",0).isEmpty());
+        assertEquals(1,workspace.list(1,"vendor","Payment","Monitoring",0).size());
+        assertEquals(Integer.valueOf(6),workspace.detail(1,supplier).entry().residualScore());
+        assertThrows(SecurityException.class,() -> other.list(1,"ai","","",0));
+        var csv=new java.io.StringWriter();
+        workspace.exportCsv(1,"vendor",csv);
+        assertTrue(csv.toString().contains("Payment processor"));
+    }
+
+    @Test public void completedScenarioCanBeRepeatedWithImmutableHistory() throws Exception {
+        String key="UDB-BA-001-v1";
+        workspace.selectScenario(1,key);
+        assertThrows(IllegalArgumentException.class,() -> workspace.reattempt(1));
+        int scope=workspace.save(1,entry("scope","S1","Active","Earlier scope"),List.of(),Map.of());
+        int control=workspace.save(1,entry("control","C1","Active","Earlier control"),List.of(scope),Map.of());
+        int test=workspace.save(1,entry("assessment","T1","Inconclusive","Earlier test"),List.of(control),Map.of());
+        workspace.advance(1,0,scope,"First reasoning");
+        workspace.advance(1,1,control,"Control reasoning");
+        workspace.advance(1,2,test,"Test reasoning");
+        workspace.reattempt(1);
+        assertEquals(3,workspace.attempts(1).size());
+        assertEquals("First reasoning",workspace.attempts(1).get(0).response());
+        assertTrue(workspace.attempts(1).get(0).snapshot().contains("Earlier scope"));
+        assertTrue(workspace.responses(1).isEmpty());
+        workspace.advance(1,0,scope,"Second reasoning");
+        assertEquals("Second reasoning",workspace.responses(1).get(0).text());
+        assertEquals("First reasoning",workspace.attempts(1).get(0).response());
+        assertThrows(SecurityException.class,() -> other.attempts(1));
+    }
+
+    @Test public void pendingReviewerCanOnlyDownloadExplicitlyDelegatedFiles() throws Exception {
+        int finding=workspace.save(1,entry("finding","F-REVIEW","Open","Material exception"),List.of(),Map.of());
+        int action=workspace.save(1,new Entry(0,"remediation","ACTION","Fix","Completed fix","IT","","2026-01-01",
+                "Implemented",null,null,null,null,null,0,null),List.of(finding),Map.of());
+        int evidence=workspace.save(1,entry("evidence","E-REVIEW","Collected","Relevant evidence"),List.of(action),Map.of());
+        int unrelated=workspace.save(1,entry("evidence","E-OTHER","Collected","Unrelated"),List.of(),Map.of());
+        var documents=new ProjectDocuments(ownerSession);
+        byte[] content="Review only this file".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        documents.attach(1,evidence,"relevant.txt","",content);
+        documents.attach(1,unrelated,"private.txt","",content);
+        var owner=new ProjectReviews(ownerSession);
+        var reviewer=new ProjectReviews(reviewerSession);
+        owner.request(1,finding,"record-reviewer");
+        int review=reviewer.inbox().get(0).id();
+        int file=documents.evidence(1,evidence).get(0).id();
+        int otherFile=documents.evidence(1,unrelated).get(0).id();
+        assertEquals(1,reviewer.files(review).size());
+        assertArrayEquals(content,reviewer.file(review,file).bytes());
+        assertThrows(SecurityException.class,() -> reviewer.file(review,otherFile));
+        assertThrows(SecurityException.class,() -> new ProjectReviews(outsiderSession).file(review,file));
+        owner.withdraw(1,review,"Withdraw grant");
+        assertThrows(SecurityException.class,() -> reviewer.file(review,file));
+    }
+
     private static Entry entry(String kind,String reference,String status,String narrative) {
         return new Entry(0,kind,reference,reference,narrative,"","",null,status,null,null,null,null,null,0,null);
     }

@@ -20,7 +20,7 @@ public final class ProjectReviews {
     public record Review(int id, int project, int finding, int reviewer, String username,
                          String contents, String snapshot, String outcome, String reason,
                          String requested, String decided) {}
-    private record ReviewPackage(String revisionKey, String contents, List<String> actionOwners, List<Integer> assignedAccounts) {}
+    private record ReviewPackage(String revisionKey, String contents, List<String> actionOwners, List<Integer> assignedAccounts, List<Integer> files) {}
 
     private SessionManager.Identity identity() {
         var identity = session.currentIdentity();
@@ -62,6 +62,19 @@ public final class ProjectReviews {
                 q.setString(6,records.revisionKey());
                 q.executeUpdate();
             }
+            int review;
+            try (var statement=db.createStatement(); var row=statement.executeQuery("SELECT last_insert_rowid()")) {
+                row.next();
+                review=row.getInt(1);
+            }
+            try (var grant=db.prepareStatement("INSERT INTO workspace_review_files(review_id,file_id) VALUES(?,?)")) {
+                for (int file : records.files()) {
+                    grant.setInt(1,review);
+                    grant.setInt(2,file);
+                    grant.addBatch();
+                }
+                grant.executeBatch();
+            }
             db.commit();
         }
     }
@@ -77,6 +90,46 @@ public final class ProjectReviews {
         requireReviewer();
         try (var db = DatabaseManager.connect()) {
             return reviews(db,"r.reviewer_id=? AND coalesce(d.outcome,'')<>'Withdrawn'",identity().accountId());
+        }
+    }
+
+    public record ReviewFile(int id,String name) {}
+
+    private static final String FILE_SCOPE = """
+            FROM workspace_review_files g JOIN workspace_reviews r USING(review_id)
+            JOIN workspace_files f ON f.file_id=g.file_id AND f.project_id=r.project_id
+            WHERE r.reviewer_id=? AND r.review_id=? AND r.requester_id<>r.reviewer_id
+            AND NOT EXISTS (SELECT 1 FROM workspace_review_decisions d WHERE d.review_id=r.review_id)
+            AND r.project_id NOT IN (SELECT project_id FROM workspace_archived_projects)
+            AND EXISTS (SELECT 1 FROM auth_accounts a JOIN auth_account_roles ar USING(account_id)
+                JOIN auth_roles roles USING(role_id) WHERE a.account_id=r.reviewer_id
+                AND a.account_status='Active' AND roles.role_name='INDEPENDENT_REVIEWER')
+            """;
+
+    public List<ReviewFile> files(int review) throws SQLException {
+        requireReviewer();
+        try (var db=DatabaseManager.connect(); var query=db.prepareStatement("SELECT f.file_id,f.original_name " + FILE_SCOPE)) {
+            query.setInt(1,identity().accountId());
+            query.setInt(2,review);
+            var result=new ArrayList<ReviewFile>();
+            try (var rows=query.executeQuery()) {
+                while (rows.next()) result.add(new ReviewFile(rows.getInt(1),rows.getString(2)));
+            }
+            return result;
+        }
+    }
+
+    public ProjectDocuments.Download file(int review,int file) throws SQLException {
+        requireReviewer();
+        try (var db=DatabaseManager.connect(); var query=db.prepareStatement(
+                "SELECT f.sha256,f.content,f.media_type " + FILE_SCOPE + " AND f.file_id=?")) {
+            query.setInt(1,identity().accountId());
+            query.setInt(2,review);
+            query.setInt(3,file);
+            try (var row=query.executeQuery()) {
+                if (!row.next()) throw new SecurityException("Attachment unavailable.");
+                return ProjectDocuments.checkedDownload(row);
+            }
         }
     }
 
@@ -225,12 +278,14 @@ public final class ProjectReviews {
         var unique = included.stream().distinct().sorted(Comparator.comparingInt(Entry::id)).toList();
         StringBuilder text = new StringBuilder();
         var fileKeys=new ArrayList<String>();
+        var fileIds=new ArrayList<Integer>();
         for (Entry record : unique) {
             text.append(StructuredWorkspace.describe(record,StructuredWorkspace.readFields(db,project,record.id()))).append("\n\n");
             if (record.kind().equals("evidence")) {
                 for (var file : ProjectDocuments.evidence(db,project,record.id())) {
                     text.append("Attachment ").append(file.id()).append(" / ").append(file.name())
                             .append(" / SHA-256 ").append(file.digest()).append(" / ").append(file.verdict()).append("\n");
+                    fileIds.add(file.id());
                     fileKeys.add(file.id()+":"+file.digest()+":"+file.verdict());
                 }
             }
@@ -240,7 +295,7 @@ public final class ProjectReviews {
         var assignees=new ArrayList<Integer>();
         for (Entry action : actions) assignees.add(ProjectAssignments.current(db,project,action.id()));
         return new ReviewPackage(key + "/assignees:" + assignees + (fileKeys.isEmpty() ? "" : "/files:" + fileKeys),text.toString(),
-                actions.stream().map(Entry::owner).toList(),assignees);
+                actions.stream().map(Entry::owner).toList(),assignees,fileIds);
     }
 
     private static String legacySnapshot(String key) {
