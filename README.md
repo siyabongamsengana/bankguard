@@ -9,7 +9,7 @@ The project combines business analysis, technology risk management, security con
 > **Status:** Working educational prototype · active development  
 > **Platform:** Local browser app and Java console interface  
 > **Stack:** Java 17 · Maven · SQLite · HTML/CSS/JavaScript  
-> **Verification:** 130 automated Java and HTTP tests passed. Chromium acceptance passed on 30 November 2026.\
+> **Verification:** 134 automated Java and HTTP tests passed. Chromium acceptance passed on 30 November 2026.\
 > **Scope:** Fictional banking GRC and Business Analysis scenarios
 
 ---
@@ -27,6 +27,18 @@ The project combines business analysis, technology risk management, security con
 
 ---
 
+## Complete-platform development branch
+
+The private workspace now offers six multi-stage scenarios. Each stage uses
+saved register records and preserves the learner's submission and feedback.
+Project owners can delegate an evidence package to an independent reviewer
+and close or reopen a finding through a guarded, auditable workflow. The
+dashboard displays private project metrics, and project registers export CSV
+alongside the existing branded PDF. Bank-wide governance uses its existing roles.
+
+See the [Windows guide, security model and validation results](docs/complete-platform.md).
+This branch is ready for review as a development milestone.
+
 ## v1.8 structured GRC workspace
 
 Open **My projects → Open GRC workspace** on a project you own. The workspace
@@ -43,7 +55,7 @@ use saved register records. Submitted reasoning and offline rubric feedback
 remain available after sign-out. The branded project PDF includes current
 register entries, links and submitted simulation work.
 
-Structured records stay in the owner's private project. Existing project
+Structured records stay in the owner's private project. The current development branch can share an explicit finding package with a named independent reviewer. Existing project
 summaries, assignments, portfolio and bank-wide GRC roles retain their original
 workflows. The exercise records a fictional decision and keeps the finding open
 pending independent verification.
