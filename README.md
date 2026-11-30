@@ -9,7 +9,7 @@ The project combines business analysis, technology risk management, security con
 > **Status:** Working educational prototype · active development  
 > **Platform:** Local browser app and Java console interface  
 > **Stack:** Java 17 · Maven · SQLite · HTML/CSS/JavaScript  
-> **Verification:** 137 automated Java and HTTP tests passed. Chromium acceptance passed on 30 November 2026.\
+> **Verification:** 140 automated Java and HTTP tests passed. Chromium acceptance passed on 30 November 2026.\
 > **Scope:** Fictional banking GRC and Business Analysis scenarios
 
 ---
@@ -26,6 +26,14 @@ The project combines business analysis, technology risk management, security con
 **Testing limits:** the Chromium run covered the original IT risk assignment and the new multi-stage PCI exercise. See the [v1.8 verification report](docs/grc-workspace-v1.8.md).
 
 ---
+
+## Release acceptance update
+
+The project workspace now includes third-party risk, AI governance and Business
+Analysis registers, a linked requirements traceability matrix, earlier
+simulation attempts, and file access scoped to a pending independent review.
+
+See the [Windows launcher, feature inventory and acceptance checks](docs/release-acceptance.md).
 
 ## Acceptance-testing build
 
