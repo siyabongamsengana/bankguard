@@ -17,3 +17,6 @@ target/
 # System files
 .DS_Store
 Thumbs.db
+
+# Browser acceptance testing
+browser-tests/node_modules/
