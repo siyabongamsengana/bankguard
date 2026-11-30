@@ -2,15 +2,28 @@
 
 ### Banking Governance, Risk & Compliance and Business Analysis Learning Platform
 
-**BankGuard** is an AI-assisted educational platform designed to simulate Governance, Risk and Compliance (GRC) activities within the banking and financial services sector.
+**BankGuard** is an AI-assisted, locally hosted learning and portfolio platform for Governance, Risk and Compliance (GRC), IT risk and Business Analysis in banking and financial services.
 
 The project combines business analysis, technology risk management, security controls and software development to demonstrate how organisations can manage risks, document evidence and maintain accountability.
 
-> **Project Status:** Active Development  
-> **Backend:** v1.4 — Implemented and tested  
-> **Web Application:** Integrated local workspace\
-> **Industry Focus:** Banking and Financial Services  
-> **Environment:** Local Java and SQLite Application
+> **Status:** Working educational prototype · active development  
+> **Platform:** Local browser app and Java console interface  
+> **Stack:** Java 17 · Maven · SQLite · HTML/CSS/JavaScript  
+> **Verification:** 128 automated Java/HTTP tests passed; Chromium acceptance run completed (30 November 2026)  
+> **Scope:** Fictional banking GRC and Business Analysis scenarios
+
+---
+
+## Quick start
+
+1. Install Java 17 and Maven.
+2. Clone this repository and open the project folder.
+3. Run `mvn clean test` to verify the Java and HTTP tests.
+4. Follow [Start BankGuard locally](START_WEB_APP.md) to launch the browser application at `http://127.0.0.1:8080`.
+
+**Explore:** private learning projects and tasks, six guided GRC assignments, saved portfolio work, role-restricted risk workflows, CRO reporting, and owner-only branded PDF exports. The original Java console application remains available.
+
+**Testing limits:** browser acceptance covered Chromium and the IT risk assignment; the remaining five assignments and Firefox/Safari need further browser testing. See the [verification report](docs/web-integration-verification.md).
 
 ---
 
@@ -328,7 +341,7 @@ The CRO web dashboard presents:
 - Remediation progress.
 - Items awaiting governance decisions.
 
-The dashboard will build on existing reporting and authorisation services.
+The dashboard builds on existing reporting and authorisation services.
 
 ---
 
@@ -457,7 +470,7 @@ This requirement was translated into validation rules, database operations and a
 ### Clone the Repository
 
 ```bash
-git clone --branch codex/bankguard-web-development https://github.com/siyabongamsengana/bankguard.git
+git clone https://github.com/siyabongamsengana/bankguard.git
 ```
 
 ### Enter the Project
@@ -496,9 +509,9 @@ classpath. Open <http://127.0.0.1:8080> and create the first administrator on a
 fresh database. Back up any existing SQLite database before starting the upgrade.
 See [Start BankGuard locally](START_WEB_APP.md) for database and browser-test setup.
 
-### Verification on the development branch
+### Verification of the web integration
 
-On 30 November 2026, all 128 Maven tests passed with Java 17. Chromium acceptance
+On 30 November 2026, all 128 Maven tests passed with Java 17 on the web integration branch. Chromium acceptance
 covered browser onboarding, login and logout, project and task progress,
 the IT risk assignment, portfolio selection, the GRC workflow, CRO reporting,
 and access denials across roles and project owners. The PDF download contained
