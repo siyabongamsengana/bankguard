@@ -1,581 +1,671 @@
-# BankGuard
-### Banking GRC & Business Analysis Learning Platform
+BankGuard
 
-**Version:** 1.4 integration candidate — Authentication & Access Control  
-**Status:** Under verification (not released)  
-**Industry Focus:** Banking and Financial Services  
-**Specialisations:** Governance, Risk & Compliance (GRC) | IT Risk | Business Analysis | Information Security
+Banking GRC & Business Analysis Learning Platform
 
+Backend milestone: v1.4 — Authentication, access control and GRC workflows
+Web milestone: v1.5 — Local browser interface in development
+Industry focus: Banking and Financial Services
+Technology: Java 17 · SQLite · JDBC · Maven · JUnit · HTML/CSS/JavaScript
+Deployment: Local computer only; not publicly hosted
 
+Project status — 30 November 2026: BankGuard v1.4 was merged into the main GitHub branch following successful automated tests. The v1.5 web application is under development. Browser-based account creation, a dedicated CRO dashboard and complete browser testing are not yet finished.
 
+1. About BankGuard
 
-## 1. About BankGuard
+BankGuard is my AI-assisted Governance, Risk and Compliance (GRC) and Business Analysis learning platform.
 
-BankGuard is an AI-assisted Governance, Risk and Compliance (GRC) and Business Analysis learning project focused on technology risk management within the banking sector.
+I started building BankGuard to gain practical experience in how banks manage technology risks, evaluate security controls, document evidence, address weaknesses and make accountable decisions.
 
-I started this project to gain practical experience in risk assessments, control testing, evidence management, remediation and management reporting, while strengthening my understanding of business systems.
+The platform uses Ubuntu Digital Bank, a fictional South African digital bank, to simulate realistic GRC responsibilities.
 
-I've been actively involved in the development process, from defining the project's objectives and business requirements to working on the Java implementation with AI assistance, testing functionality, identifying weaknesses and improving the system.
+My involvement includes identifying business problems, defining system requirements, designing workflows, documenting risk decisions, working with AI-assisted Java development, testing functionality and improving the system.
 
-BankGuard uses **Ubuntu Digital Bank**, a fictional South African digital bank, to simulate realistic GRC responsibilities and demonstrate how business requirements can be translated into a working information system.
+BankGuard is an educational project, not production banking software.
 
-My goal is to continue developing my technical knowledge, strengthen my practical GRC and Business Analysis skills, and build a portfolio that reflects my learning and growth.
+2. The Business Problem
 
-I welcome constructive feedback and guidance from experienced professionals as I continue improving the project.
+Within banking environments, technology risks, security controls, findings and remediation activities may be managed across different spreadsheets and documents.
 
-## 2. Project Objectives
+This can create several challenges:
 
-BankGuard has three main objectives.
+Fragmented risk information.
 
-### 2.1 Practical GRC Learning
+Missing or inconsistent evidence references.
 
-To understand and practise responsibilities commonly associated with GRC and IT risk roles, including:
+Unclear accountability.
 
-- Identifying and assessing technology risks.
-- Evaluating security controls.
-- Reviewing testing evidence.
-- Documenting findings.
-- Recommending corrective actions.
-- Monitoring remediation.
-- Understanding independent verification.
-- Preparing management reports.
+Poor remediation tracking.
 
-### 2.2 Business Analysis Development
+Limited management visibility.
 
-To develop practical knowledge of how business problems are translated into information systems through:
+Incomplete decision histories.
 
-- Business problem identification.
-- Stakeholder analysis.
-- Requirements gathering and documentation.
-- Functional and non-functional requirements.
-- Business process analysis.
-- Business rules.
-- Data modelling.
-- System design and testing.
+BankGuard's proposed solution is a centralised GRC application that connects risks, controls, testing, evidence, findings, remediation and management reporting.
 
-### 2.3 Career and Portfolio Development
+3. System Architecture
 
-To build a documented portfolio that demonstrates my initiative, learning process and developing understanding of banking GRC and Business Analysis.
+BankGuard follows a layered architecture.
 
-BankGuard is also an opportunity to receive feedback from experienced professionals and improve my understanding of industry practices.
+      LOCAL WEB APPLICATION
+          (Version 1.5)
+                |
+                v
+       JAVA WEB INTERFACE
+                |
+                v
+      AUTHENTICATION & RBAC
+                |
+                v
+         SERVICE LAYER
+    Validation & Business Rules
+                |
+                v
+       REPOSITORY LAYER
+          JDBC / SQL
+                |
+                v
+        SQLITE DATABASE
 
----
+The original Java console application also uses the backend services.
 
-## 3. Business Problem
+The web application does not replace the existing backend. It provides a more accessible interface for the same GRC functions.
 
-Within the fictional banking environment, technology risks, security controls, control assessments and corrective actions may be managed across separate spreadsheets and documents.
+Backend Components
 
-This can introduce several challenges.
+Component
 
-| Business Challenge | Potential Impact |
-|---|---|
-| Fragmented risk information | Difficulty monitoring risks |
-| Inconsistent documentation | Unreliable records |
-| Missing evidence references | Difficulty supporting decisions |
-| Unclear responsibilities | Weak accountability |
-| Poor remediation tracking | Delayed corrective actions |
-| Limited management reporting | Reduced visibility of significant issues |
-| Incomplete decision history | Difficulty reviewing governance decisions |
+Responsibility
 
-### Proposed Solution
+Database Manager
 
-Develop a centralised GRC management system that supports structured risk information, security controls, findings, remediation, independent reviews and management reporting.
+SQLite database setup and migrations
 
----
+Risk Services
 
-## 4. Current System Features
+Risk registration, scoring and management
 
-### 4.1 IT Risk Management
+Control Services
+
+Security control registration and assessment
+
+Evidence Services
+
+Evidence descriptions and references
+
+Finding Services
+
+Weakness identification and ownership
+
+Remediation Services
+
+Corrective actions and deadlines
+
+Review Services
+
+Independent assessment and remediation verification
+
+Closure Services
+
+Formal finding closure
+
+Project Services
+
+GRC projects and tasks
+
+Reporting Services
+
+Management summaries and detailed reports
+
+Authentication Services
+
+Login, password verification and account security
+
+Authorisation Services
+
+Role-based access control
+
+Security Audit Services
+
+Security events and accountability records
+
+4. Risk Management
 
 BankGuard includes an IT risk register.
 
-**Capabilities:**
+Users with the appropriate permissions can:
 
-- Register and describe technology risks.
-- Assess likelihood and impact.
-- Calculate risk scores automatically.
-- Assign risks to registered employees.
-- Track risk statuses.
-- Maintain selected ownership and status audit records.
+Register technology risks.
 
-**Risk scoring method:**
+Describe risk scenarios.
+
+Assess likelihood and impact.
+
+Assign risk owners.
+
+Track risk status.
+
+Maintain selected audit records.
+
+Risk Scoring
 
 Risk Score = Likelihood × Impact
 
-Both likelihood and impact use a scale of 1–5, producing scores between 1 and 25.
+Likelihood and impact are rated from 1 to 5.
 
-### 4.2 GRC Project Workspace
+The resulting risk score ranges from 1 to 25.
 
-The system includes a workspace for organising different GRC learning activities.
+5. GRC Project Workspace
 
-Supported functions include:
+BankGuard includes an existing backend for managing GRC projects and tasks.
 
-- Creating GRC projects.
-- Recording project tasks.
-- Updating task statuses.
-- Monitoring project progress.
+Users can organise practical learning activities involving:
 
-Potential project categories include IT risk assessments, security control testing, PCI DSS compliance, third-party risk and AI governance.
+IT Risk Assessments.
 
-### 4.3 Security Control Management
+PCI DSS Gap Analysis.
 
-BankGuard allows security controls to be registered against identified risks.
+Security Control Testing.
 
-**Capabilities:**
+Third-Party Risk Management.
 
-- Link controls to registered risks.
-- Record control objectives.
-- Assign control owners.
-- Specify control frequency.
-- Classify controls as Preventive, Detective or Corrective.
-- View controls associated with a risk.
+IT Security Compliance.
 
-### 4.4 Control Testing and Evidence
+AI Governance.
 
-The system supports documenting security control assessments.
+Existing backend functionality supports creating projects, recording tasks, updating task statuses and monitoring progress.
 
-**Capabilities:**
+The web application will make these functions accessible through a personal workspace.
 
-- Record testing procedures.
-- Define assessment periods.
-- Document observations and results.
-- Record assessment conclusions.
-- Register evidence descriptions and references.
+Additional project-specific assignments and learning modules are planned.
+
+6. Security Control Management
+
+BankGuard allows security controls to be linked to identified risks.
+
+The system supports:
+
+Control registration.
+
+Control objectives.
+
+Control ownership.
+
+Control frequency.
+
+Preventive, Detective and Corrective classifications.
+
+Control assessments.
+
+Control Testing
+
+Assessments document the testing procedure, assessment period, observations and conclusions.
 
 Supported conclusions include:
 
-- Not Tested.
-- Effective.
-- Ineffective.
-- Inconclusive.
+Not Tested.
 
-**Current limitation:** BankGuard stores evidence references and descriptions, rather than securely storing and validating actual evidence files.
+Effective.
 
-### 4.5 Independent Assessment Reviews
+Ineffective.
 
-BankGuard supports the review of recorded control assessments.
+Inconclusive.
 
-**Capabilities:**
+Evidence is currently stored as descriptions and references rather than securely uploaded files.
 
-- Record Approved or Rejected decisions.
-- Require registered employee identifiers.
-- Prevent an analyst from reviewing their own assessment.
-- Require evidence references before approval.
-- Document review notes and reasoning.
-- Preserve review decisions.
+7. Findings and Remediation
 
-These are application-level governance checks, not a substitute for authenticated user identities.
+BankGuard includes a structured workflow for addressing weaknesses.
 
-### 4.6 Findings Management
+Findings
 
-The Findings Register supports documenting weaknesses identified during control assessments.
+Users can register findings linked to control assessments, classify their severity, assign owners, establish deadlines and monitor their status.
 
-**Capabilities:**
+Remediation
 
-- Register findings.
-- Link findings to existing assessments.
-- Classify severity as Low, Medium, High or Critical.
-- Assign finding owners.
-- Set remediation deadlines.
-- Track finding statuses.
+The system supports corrective action registration, assigned responsibilities, deadlines and completion evidence references.
 
-### 4.7 Remediation Management
+Independent Verification
 
-BankGuard supports tracking corrective actions against identified findings.
+BankGuard separates performing corrective work from independently verifying that work.
 
-**Capabilities:**
+The system includes checks designed to prevent employees from approving or verifying their own work.
 
-- Register remediation actions.
-- Assign corrective work to employees.
-- Record due dates.
-- Track action completion.
-- Document completion evidence references.
-- Prevent certain invalid changes after verification or closure.
+Formal Closure
 
-### 4.8 Independent Remediation Verification
+Before closing a finding, BankGuard checks that:
 
-The system separates the completion of corrective work from its verification.
+Required corrective actions exist.
 
-**Capabilities:**
+Corrective actions are completed.
 
-- Record Verified or Rejected decisions.
-- Require independent registered reviewers.
-- Prevent finding owners and remediation assignees from verifying their own work.
-- Require appropriate remediation conditions before successful verification.
-- Preserve verification records and reasoning.
+Completion evidence references exist.
 
-### 4.9 Formal Finding Closure
+Independent verification has succeeded.
 
-BankGuard includes business rules for formal finding closure.
+Written closure reasons are provided.
 
-Before closure, the system checks whether:
+These business rules support accountability and segregation of duties.
 
-1. The finding exists and remains open.
-2. Corrective actions have been registered.
-3. Required corrective actions are completed.
-4. Completion evidence references exist.
-5. Successful independent verification has been recorded.
-6. Written closure reasons have been provided.
+8. Authentication and Role-Based Access Control
 
-The system preserves the closure record and updates the finding status.
+Version 1.4 introduced authentication and security controls.
 
-### 4.10 Management Reporting — Version 1.3
+These include:
 
-Version 1.3 introduced a management reporting backend.
+Employee accounts.
 
-The system provides five reporting indicators:
+Password hashing.
 
-| Indicator | Purpose |
-|---|---|
-| Total IT Risks | Monitor registered risks |
-| High-Priority Findings | Identify unresolved High and Critical findings |
-| Overdue Remediation | Identify incomplete corrective actions past their deadlines |
-| Completed Actions | Monitor recorded remediation completion |
-| Awaiting Verification | Identify completed remediation requiring successful independent verification |
+Login attempt restrictions.
 
-Detailed reporting also provides information about:
+Account lockout.
 
-- Finding severity and ownership.
-- Finding status and deadlines.
-- Overdue actions and responsible employees.
-- Recorded control assessment conclusions.
+Role-based permissions.
 
-The dashboard service can retrieve its summary and supporting records from one consistent SQLite read snapshot.
+Session expiration.
 
-**The graphical web dashboard has not yet been implemented.**
+Session revocation.
 
----
+Administrator account controls.
 
-## 5. Practical GRC Case Study
+Security audit records.
 
-### Customer Account Takeover — Ubuntu Digital Bank
+User Roles
 
-One of the practical scenarios explored through BankGuard is customer account takeover.
+Role
 
-**Risk Reference:** R-001
+Main Responsibility
 
-**Initial Risk Assessment:**
+Risk Analyst
 
-| Factor | Rating |
-|---|---|
-| Likelihood | 3/5 |
-| Impact | 5/5 |
-| Risk Score | 15/25 |
-| Proposed Treatment | Reduce |
+Risk assessments, control testing and evidence
 
-The simulated assessment examined security controls including Multi-Factor Authentication, phishing awareness, suspicious-login monitoring and customer account recovery verification.
+IT Operations Manager
 
-### Key Findings
+Remediation actions and corrective work
 
-Suspicious-login monitoring initially detected 18 of 20 simulated suspicious-login scenarios.
+Independent Reviewer
 
-After a simulated improvement to detection rules, the control detected 20 of 20 scenarios.
+Assessment reviews and remediation verification
 
-A separate account recovery assessment involved four simulated scenarios, of which three passed and one failed.
+Internal Auditor
 
-The failed scenario identified a weakness involving insufficient customer identity verification.
+Reviewing GRC information
 
-### Governance Lessons
+Chief Risk Officer (CRO)
 
-The exercise helped me understand the importance of:
+Governance decisions and management oversight
 
-- Documented risk assessment reasoning.
-- Evidence-based control evaluations.
-- Root-cause analysis.
-- Corrective action ownership.
-- Independent remediation verification.
-- Formal closure decisions.
-- Residual risk assessment.
+Administrator
 
-**Read the full case study:**
+Account and role management
 
-[Customer Account Takeover — GRC Case Study](docs/grc/customer-account-takeover-case-study.md)
+Permissions are enforced through backend services rather than relying only on interface restrictions.
 
-All scenarios and testing results are fictional.
+9. Management Reporting
 
----
+Version 1.3 introduced BankGuard's management reporting backend.
 
-## 6. Business Analysis Case Study
+Five reporting indicators are supported:
 
-BankGuard is also a Business Analysis learning exercise.
+Indicator
 
-The project explores how a fictional bank's business problems can be translated into functional requirements, business rules, system processes and technical components.
+Purpose
 
-### Areas Explored
+Total IT Risks
 
-- Identifying the business problem.
-- Defining system objectives.
-- Identifying stakeholders.
-- Documenting functional requirements.
-- Defining non-functional requirements.
-- Modelling the GRC process.
-- Defining business rules.
-- Designing data relationships.
-- Testing expected system behaviour.
+Monitor registered risks
 
-### Example Business Requirement
+High-Priority Findings
 
-**Requirement:** The system must prevent formal finding closure when the required remediation and independent verification conditions have not been satisfied.
+Identify unresolved High and Critical findings
 
-This requirement was translated into application validation, database operations and automated tests.
+Overdue Remediation
 
-**Read the full case study:**
+Monitor incomplete actions past their deadlines
 
-[BankGuard — Business Analysis Case Study](docs/business-analysis/bankguard-business-analysis.md)
+Completed Actions
 
----
+Track completed corrective work
 
-## 7. System Architecture
+Awaiting Verification
 
-BankGuard follows a layered application structure.
+Identify work requiring independent verification
 
-```text
-              USER
-               |
-               v
-       JAVA CONSOLE INTERFACE
-               |
-               v
-          SERVICE LAYER
-       Validation & Business Rules
-               |
-               v
-        REPOSITORY LAYER
-         Database Operations
-               |
-               v
-         SQLITE DATABASE
-```
+Detailed reports also contain information about finding severity, ownership, deadlines and control assessment conclusions.
 
-### Models
+CRO Dashboard
 
-Represent business records such as risks, controls, assessments, findings and management reports.
+The planned dedicated CRO web dashboard will build on these existing reporting services.
 
-### Services
+Its purpose is to help senior risk management understand risk exposure, outstanding corrective actions and governance decisions.
 
-Apply validation and business rules.
+This dedicated browser experience is not yet fully implemented or verified.
 
-### Repositories
+10. BankGuard Web Application — Version 1.5
 
-Manage SQL queries, database access and record retrieval.
+BankGuard is being developed into a local web application using its existing Java backend and SQLite database.
 
-### SQL Resources
+Design
 
-Store database instructions and migration definitions separately from Java source code.
+The interface follows a minimalistic banking-software design with:
 
-### Console Interface
+The original BankGuard shield-and-pillars logo.
 
-Provides access to selected GRC functions during backend development.
+Deep navy and muted gold branding.
 
-A web application is planned for a future development milestone.
+Clean navigation.
 
----
+Structured tables and dashboards.
 
-## 8. Technology Stack
+Responsive layouts.
 
-| Technology | Purpose |
-|---|---|
-| Java 17 | Application logic |
-| SQLite | Local database |
-| JDBC | Database connectivity |
-| SQL | Queries and database relationships |
-| Maven | Build and dependency management |
-| JUnit 4 | Automated testing |
-| Git | Version control |
-| GitHub | Project repository |
-| VS Code | Development environment |
+Smooth, restrained animations.
 
----
+Reduced-motion accessibility support.
 
-## 9. Automated Testing
+Web Features Under Development
 
-BankGuard uses Maven and JUnit to test application functionality.
+Account Creation and Login
 
-### Version 1.3 Test Results
+Create the first administrator through a protected browser setup process, then use authenticated accounts to access the system.
 
-**Latest local test results:**
+Personal Workspace
 
-| Metric | Result |
-|---|---:|
-| Total Tests | 83 |
-| Passed | 83 |
-| Failures | 0 |
-| Errors | 0 |
-| Skipped | 0 |
+Create and manage GRC projects and tasks through the browser.
 
-The tests cover areas including:
+Role-Specific Dashboards
 
-- IT risk management.
-- Risk and data validation.
-- Control assessments.
-- Evidence references.
-- Independent reviews.
-- Findings management.
-- Remediation actions.
-- Independent verification.
-- Finding closure.
-- Management reporting.
+Provide appropriate workspaces for analysts, reviewers, auditors, administrators and the CRO.
 
-Automated tests use temporary SQLite databases to keep simulated test data separate from the normal application database.
+GRC Workflows
 
-**Important:** Passing automated tests does not mean the system is production-ready or independently security-assessed.
+Complete risk assessments, control testing, evidence documentation, findings and remediation activities using the browser interface.
 
----
+Portfolio Showcase
 
-## 10. Installation and Running the Project
+Present selected fictional case studies, learning activities and documented results without exposing private accounts or database records.
 
-### Requirements
+Future Learning Modules
 
-- Java 17 or newer.
-- Apache Maven.
-- A Java development environment such as VS Code.
+Introduce structured practical assignments covering PCI DSS, third-party risk, information security and AI governance.
 
-### Clone the Repository
+These features are being developed incrementally; they should not all be treated as completed functionality.
 
-```bash
+11. Practical GRC Case Study
+
+Customer Account Takeover — Ubuntu Digital Bank
+
+Risk Reference: R-001
+
+Assessment Factor
+
+Simulated Result
+
+Likelihood
+
+3/5
+
+Impact
+
+5/5
+
+Risk Score
+
+15/25
+
+Risk Treatment
+
+Reduce
+
+Initial suspicious-login detection
+
+18/20 scenarios
+
+Detection after improvement
+
+20/20 scenarios
+
+Account recovery testing
+
+3/4 scenarios passed
+
+The exercise explored Multi-Factor Authentication, phishing awareness, suspicious-login monitoring and account recovery verification.
+
+It helped demonstrate the importance of root-cause analysis, evidence-based decisions, residual risk and corrective action accountability.
+
+All scenarios and outcomes are fictional.
+
+Customer Account Takeover — Full Case Study
+
+12. Business Analysis Case Study
+
+BankGuard also serves as a practical Business Analysis learning exercise.
+
+The project explores:
+
+Business problem identification.
+
+Stakeholder analysis.
+
+Requirements gathering.
+
+Functional and non-functional requirements.
+
+Business process analysis.
+
+Business rules.
+
+Data modelling.
+
+System design.
+
+System testing.
+
+Example Requirement
+
+Requirement: BankGuard must prevent formal finding closure unless required remediation and independent verification conditions have been satisfied.
+
+This requirement was translated into Java validation rules, database operations and automated tests.
+
+BankGuard — Business Analysis Case Study
+
+13. Technology Stack
+
+Technology
+
+Purpose
+
+Java 17
+
+Backend application logic
+
+SQLite
+
+Local data storage
+
+JDBC
+
+Database connectivity
+
+SQL
+
+Queries and database relationships
+
+Maven
+
+Project builds and dependencies
+
+JUnit
+
+Automated testing
+
+HTML
+
+Web interface structure
+
+CSS
+
+Styling and responsive layouts
+
+JavaScript
+
+Browser interactions and animations
+
+Git
+
+Version control
+
+GitHub
+
+Source code and portfolio
+
+VS Code
+
+Development environment
+
+14. Installation and Testing
+
+Requirements
+
+Java 17 or newer.
+
+Apache Maven.
+
+VS Code or another Java development environment.
+
+Clone BankGuard
+
 git clone https://github.com/siyabongamsengana/bankguard.git
-```
 
-### Open the Project
+Open the Project
 
-```bash
 cd bankguard
-```
 
-### Compile
+Run Automated Tests
 
-```bash
-mvn clean compile
-```
-
-### Run Automated Tests
-
-```bash
 mvn clean test
-```
 
-### Start BankGuard
+Start the Console Application
+
+Run the com.bankguard.App main class.
+
+Start the Web Application
+
+In the separate v1.5 development build, run com.bankguard.web.WebApp.
 
 Open:
 
-`src/main/java/com/bankguard/App.java`
+http://127.0.0.1:8080
 
-Run the `main` method using your Java development environment.
+The web application runs on the local computer and is not publicly hosted.
 
-The application currently uses a console interface and a local SQLite database.
+Testing Status
 
----
+Version 1.4: Local Maven tests and GitHub checks were reported passing before the integration was merged.
 
-## 11. Current Limitations
+Version 1.5: The web application is still undergoing development and verification. Complete browser onboarding, multi-role testing and end-to-end acceptance testing remain outstanding.
 
-BankGuard is an educational prototype.
+Passing automated tests does not establish production security readiness.
 
-It is not designed or approved for use in a real banking environment.
+15. Development Roadmap
+
+Version
+
+Milestone
+
+Status
+
+v1.0
+
+Core risk register and GRC projects
+
+Implemented
+
+v1.1
+
+Controls, assessments and evidence
+
+Implemented
+
+v1.2
+
+Findings, remediation and verification
+
+Implemented
+
+v1.3
+
+Management reporting backend
+
+Implemented
+
+v1.4
+
+Authentication, RBAC and session management
+
+Merged; tests reported passing
+
+v1.5
+
+Local browser interface and branding
+
+In development
+
+Future
+
+Browser account setup and personal workspaces
+
+Planned / in progress
+
+Future
+
+Dedicated CRO dashboard
+
+Planned
+
+Future
+
+PCI DSS, third-party risk and AI governance learning modules
+
+Planned
+
+16. Security and Limitations
+
+BankGuard is an educational prototype designed for fictional banking scenarios.
 
 Current limitations include:
 
-- No authenticated user sessions.
-- No comprehensive role-based access control.
-- No secure evidence-file storage.
-- No independent verification of evidence authenticity.
-- No complete historical point-in-time reporting.
-- No graphical web application.
-- No production security assessment.
-- No formal user acceptance testing with real banking stakeholders.
+Evidence references rather than secure evidence-file storage.
 
-The system's management reports describe information recorded in its database, rather than independently validating the organisation's real-world control effectiveness.
+Incomplete browser onboarding and acceptance testing.
 
----
+No independent validation of fictional control results.
 
-## 12. Development Roadmap
+No production security certification.
 
-### Completed Learning Milestones
+No formal approval for use within a real financial institution.
 
-**v1.0 — Core GRC Foundation**
+The application should not be exposed to a public network or the internet without substantial security improvements and independent review.
 
-Risk management, employee records, audit trails and GRC project workspace.
+BankGuard does not claim to provide certified PCI DSS, ISO 27001 or AI-governance assessments.
 
-**v1.1 — Security Controls and Evidence**
+17. My Involvement and AI Assistance
 
-Control registration, assessment testing, evidence references and independent assessment reviews.
+BankGuard is an AI-assisted development project.
 
-**v1.2 — Findings and Remediation**
+My responsibilities include defining the project's vision, identifying business problems, developing requirements, shaping GRC workflows, documenting decisions, testing functionality and evaluating improvements.
 
-Findings management, corrective actions, independent remediation verification and formal finding closure.
+AI assistance has contributed substantially to the Java and web implementation.
 
-**v1.3 — Management Reporting**
+The purpose of BankGuard is to strengthen my practical understanding of GRC, Business Analysis and how information systems support risk management.
 
-Management indicators, detailed reports and automated reporting tests.
+I welcome constructive feedback and guidance from professionals in banking GRC, IT risk, information security and Business Analysis.
 
-### Planned Development
+Disclaimer
 
-**v1.4 — Authentication and Access Control**
+Ubuntu Digital Bank and all associated employees, risk scenarios, control-testing outcomes and evidence references are fictional.
 
-Introduce stronger user identity verification and role-based authorisation.
+BankGuard is not affiliated with any real financial institution or regulatory body.
 
-**Future — Web Application**
-
-Develop a web-based interface for completing simulated GRC assignments and reviewing management information.
-
-**Future — Practical GRC Learning Modules**
-
-Explore additional scenarios involving:
-
-- PCI DSS gap assessments.
-- Third-party risk management.
-- IT security compliance.
-- AI governance.
-- Audit evidence and remediation.
-
-These features are planned and are not yet implemented.
-
----
-
-## 13. My Involvement and AI Assistance
-
-BankGuard is an **AI-assisted development project**.
-
-I've been involved in defining the project's vision, identifying business problems, exploring system requirements, working through simulated GRC decisions, participating in the implementation process, testing functionality and evaluating improvements.
-
-The Java implementation has relied substantially on AI assistance.
-
-My primary objective is to strengthen my understanding of Governance, Risk and Compliance, Business Analysis and how technology can support organisational risk management.
-
-The project is part of my learning journey rather than a claim of professional experience or independent development of every technical component.
-
----
-
-## 14. Professional Development and Mentorship
-
-I'm currently studying IT in Business Systems and have a strong interest in Governance, Risk and Compliance within the banking and financial services sector.
-
-My interests include technology risk, information security, PCI DSS compliance and AI governance.
-
-I'm using BankGuard to develop practical knowledge, strengthen my understanding of industry responsibilities and build a portfolio that demonstrates my learning.
-
-I welcome constructive feedback from experienced GRC, IT risk, information security and Business Analysis professionals, particularly on:
-
-- Risk assessment methodologies.
-- Security control testing.
-- Evidence evaluation.
-- Governance and accountability.
-- Business requirements and process analysis.
-- Management reporting.
-- How to make the project more realistic and professionally relevant.
-
-I'm also interested in internship opportunities where I can continue learning and contribute under the guidance of experienced professionals.
-
----
-
-## 15. Project Disclaimer
-
-BankGuard is an independent, AI-assisted educational project.
-
-Ubuntu Digital Bank is a fictional organisation.
-
-All banking scenarios, employees, control-testing outcomes and sample evidence references are fictional.
-
-BankGuard is not affiliated with any real financial institution and does not claim to provide certified compliance assessments or production-ready banking GRC services.
-
-The project is intended to support learning, practical skills development and professional growth.
-:::
+It is an independent educational and portfolio project intended to support practical learning and professional development.
