@@ -13,6 +13,10 @@ import com.bankguard.model.Finding;
 import com.bankguard.repository.FindingRepository;
 import com.bankguard.repository.EmployeeRepository;
 
+import com.bankguard.security.SessionManager;
+import com.bankguard.security.AuthorizationService;
+import com.bankguard.security.Permission;
+
 import java.io.IOException;
 import java.sql.SQLException;
 import java.time.LocalDate;
@@ -28,14 +32,35 @@ public class FindingService {
     private final FindingRepository findingRepository;
     private final EmployeeRepository employeeRepository;
 
+    private final AuthorizationService authorization;
+
     // ========================================================
     // 2. INITIALISATION
     // ========================================================
 
-    public FindingService() {
-
+    public FindingService(SessionManager sessions) {
+        if (sessions == null) {
+            throw new IllegalArgumentException("Session manager is required.");
+        }
+        authorization = new AuthorizationService(sessions);
         findingRepository = new FindingRepository();
         employeeRepository = new EmployeeRepository();
+    }
+
+    @Deprecated
+    public FindingService() {
+        // I retain the legacy constructor for internal read-only lookups.
+        // Public registration and listing methods still require authentication.
+        authorization = null;
+        findingRepository = new FindingRepository();
+        employeeRepository = new EmployeeRepository();
+    }
+
+    private void requirePermission(Permission permission) {
+        if (authorization == null) {
+            throw new SecurityException("Authentication required.");
+        }
+        authorization.requirePermission(permission);
     }
 
     // ========================================================
@@ -49,6 +74,10 @@ public class FindingService {
             String severity,
             int ownerId,
             String dueDate) {
+
+        // I enforce the employee permission inside the service.
+        requirePermission(Permission.RECORD_ASSESSMENT);
+
 
         // ========== DECLARATIONS ==========
 
@@ -200,6 +229,10 @@ public class FindingService {
 
     public List<Finding> getAllFindings()
             throws SQLException, IOException {
+
+        // I enforce the employee permission inside the service.
+        requirePermission(Permission.VIEW_GRC_RECORDS);
+
 
         // I return the findings saved in my database.
         return findingRepository.findAllFindings();

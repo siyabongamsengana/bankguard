@@ -15,6 +15,10 @@ package com.bankguard.service;
 import com.bankguard.model.Evidence;
 import com.bankguard.repository.EvidenceRepository;
 
+import com.bankguard.security.SessionManager;
+import com.bankguard.security.AuthorizationService;
+import com.bankguard.security.Permission;
+
 import java.io.IOException;
 import java.sql.SQLException;
 import java.util.List;
@@ -31,14 +35,35 @@ public class EvidenceService {
     // I use this service to verify control test IDs.
     private final ControlTestService testService;
 
+    private final AuthorizationService authorization;
+
     // ========================================================
     // 2. INITIALISATION
     // ========================================================
 
-    public EvidenceService() {
+    public EvidenceService(SessionManager sessions) {
+        if (sessions == null) {
+            throw new IllegalArgumentException("Session manager is required.");
+        }
+        authorization = new AuthorizationService(sessions);
+        evidenceRepository = new EvidenceRepository();
+        testService = new ControlTestService(sessions);
+    }
 
+    @Deprecated
+    public EvidenceService() {
+        // I retain the legacy constructor for internal read-only lookups.
+        // Public registration and listing methods still require authentication.
+        authorization = null;
         evidenceRepository = new EvidenceRepository();
         testService = new ControlTestService();
+    }
+
+    private void requirePermission(Permission permission) {
+        if (authorization == null) {
+            throw new SecurityException("Authentication required.");
+        }
+        authorization.requirePermission(permission);
     }
 
     // ========================================================
@@ -51,6 +76,10 @@ public class EvidenceService {
             String evidenceSource,
             String evidenceDescription,
             String evidenceReference) {
+
+        // I enforce the employee permission inside the service.
+        requirePermission(Permission.REGISTER_EVIDENCE);
+
 
         // ========== DECLARATIONS ==========
 
@@ -164,6 +193,10 @@ public class EvidenceService {
 
     public List<Evidence> getEvidenceByTest(int testId)
             throws SQLException, IOException {
+
+        // I enforce the employee permission inside the service.
+        requirePermission(Permission.VIEW_GRC_RECORDS);
+
 
         // ========== VALIDATION ==========
 

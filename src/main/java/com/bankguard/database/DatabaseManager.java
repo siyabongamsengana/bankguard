@@ -2,16 +2,13 @@
 package com.bankguard.database;
 
 // ============================================================
-// BANKGUARD v1.2 - DATABASE MANAGER
-// FINDINGS, REMEDIATION, VERIFICATION AND CLOSURE
+// BANKGUARD v1.4 - DATABASE MANAGER
+// AUTHENTICATION DATABASE FOUNDATION
 // ============================================================
 
 // ============================================================
 // IMPORTS
 // ============================================================
-
-// I import these classes to connect to SQLite,
-// create tables and upgrade my existing database.
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -26,11 +23,11 @@ public class DatabaseManager {
     // 1. DECLARATIONS
     // ========================================================
 
-    // I keep my normal BankGuard database location here.
+    // I keep my normal BankGuard database location.
     private static final String DB_URL =
             "jdbc:sqlite:bankguard.db";
 
-    // I allow automated tests to use a separate database.
+    // I allow automated tests to use another database.
     private static final String DB_URL_PROPERTY =
             "bankguard.db.url";
 
@@ -38,19 +35,19 @@ public class DatabaseManager {
     private static final String SCHEMA_FILE =
             "/sql/schema.sql";
 
-    // I maintain compatibility with older risk records.
+    // I preserve older risk records.
     private static final String STATUS_MIGRATION_FILE =
             "/sql/migrations/add_status.sql";
 
-    // I preserve my original risk audit trail.
+    // I preserve my risk audit history.
     private static final String AUDIT_MIGRATION_FILE =
             "/sql/migrations/add_audit_logs.sql";
 
-    // I preserve my GRC project workspace.
+    // I preserve GRC projects and tasks.
     private static final String PROJECT_MIGRATION_FILE =
             "/sql/migrations/add_grc_projects.sql";
 
-    // I preserve controls, testing and evidence.
+    // I preserve controls, assessments and evidence.
     private static final String CONTROLS_MIGRATION_FILE =
             "/sql/migrations/add_controls_and_evidence.sql";
 
@@ -58,19 +55,24 @@ public class DatabaseManager {
     private static final String REVIEWS_MIGRATION_FILE =
             "/sql/migrations/add_assessment_reviews.sql";
 
-    // I preserve findings and corrective actions.
+    // I preserve findings and remediation actions.
     private static final String FINDINGS_MIGRATION_FILE =
             "/sql/migrations/add_findings_and_remediation.sql";
 
-    // I preserve independent remediation verification.
+    // I preserve remediation verification records.
     private static final String VERIFICATION_MIGRATION_FILE =
             "/sql/migrations/add_remediation_verification.sql";
 
-    // I introduce formal finding closure records.
+    // I preserve formal finding closure records.
     private static final String CLOSURE_MIGRATION_FILE =
             "/sql/migrations/add_finding_closures.sql";
 
-    // I keep my original employee seed instruction.
+    // NEW v1.4:
+    // I add the authentication database tables.
+    private static final String AUTH_MIGRATION_FILE =
+            "/sql/migrations/add_authentication.sql";
+
+    // I preserve my original employee seed instruction.
     private static final String ADD_USER_FILE =
             "/sql/users/add_user.sql";
 
@@ -87,7 +89,7 @@ public class DatabaseManager {
 
         // ========== INITIALISATION ==========
 
-        // I check whether an automated test database
+        // I check whether a separate test database
         // has been specified.
         databaseUrl = System.getProperty(
                 DB_URL_PROPERTY,
@@ -104,7 +106,7 @@ public class DatabaseManager {
 
         // ========== PROCESSING ==========
 
-        // I connect to the selected SQLite database.
+        // I connect to my selected SQLite database.
         connection = DriverManager.getConnection(databaseUrl);
 
         // I enable foreign key checks for every connection.
@@ -145,7 +147,7 @@ public class DatabaseManager {
 
         // ========== PROCESSING ==========
 
-        // I remove full-line comments from SQL files.
+        // I remove full-line comments from my SQL.
         for (String line : sqlContent.split("\\R")) {
 
             if (!line.stripLeading().startsWith("--")) {
@@ -154,8 +156,7 @@ public class DatabaseManager {
             }
         }
 
-        // I separate the simple SQL statements
-        // used in my database migrations.
+        // I split my simple SQL migration statements.
         sqlStatements = cleanSql.toString().split(";");
 
         try (Statement stmt = conn.createStatement()) {
@@ -177,7 +178,7 @@ public class DatabaseManager {
     private static void loadSchema(Connection conn)
             throws SQLException, IOException {
 
-        // I create my original BankGuard database tables.
+        // I create my original employee and risk tables.
         executeSqlFile(conn, SCHEMA_FILE);
     }
 
@@ -199,11 +200,11 @@ public class DatabaseManager {
 
         // ========== PROCESSING ==========
 
-        // I check whether the risks table already
-        // contains the status column.
+        // I check whether the status column exists.
         try (Statement stmt = conn.createStatement();
              ResultSet results =
-                     stmt.executeQuery("PRAGMA table_info(risks)")) {
+                     stmt.executeQuery(
+                             "PRAGMA table_info(risks)")) {
 
             while (results.next()) {
 
@@ -216,7 +217,7 @@ public class DatabaseManager {
             }
         }
 
-        // I add the column only if it is missing.
+        // I only add the column when it is missing.
         if (!statusExists) {
 
             sql = SqlLoader.loadSql(STATUS_MIGRATION_FILE);
@@ -229,7 +230,7 @@ public class DatabaseManager {
     }
 
     // ========================================================
-    // 6. CREATING RISK AUDIT TABLES
+    // 6. CREATING THE RISK AUDIT TABLES
     // ========================================================
 
     private static void ensureAuditTable(Connection conn)
@@ -240,13 +241,13 @@ public class DatabaseManager {
     }
 
     // ========================================================
-    // 7. CREATING GRC PROJECT TABLES
+    // 7. CREATING THE GRC PROJECT TABLES
     // ========================================================
 
     private static void ensureProjectTables(Connection conn)
             throws SQLException, IOException {
 
-        // I prepare GRC projects and their tasks.
+        // I preserve my projects and their tasks.
         executeSqlFile(conn, PROJECT_MIGRATION_FILE);
     }
 
@@ -257,19 +258,19 @@ public class DatabaseManager {
     private static void ensureControlTables(Connection conn)
             throws SQLException, IOException {
 
-        // I prepare controls, assessments and evidence.
+        // I preserve controls, tests and evidence.
         executeSqlFile(conn, CONTROLS_MIGRATION_FILE);
     }
 
     // ========================================================
-    // 9. CREATING ASSESSMENT REVIEW TABLES
+    // 9. CREATING INDEPENDENT ASSESSMENT REVIEWS
     // ========================================================
 
     private static void ensureAssessmentReviewTables(
             Connection conn)
             throws SQLException, IOException {
 
-        // I preserve assessment approvals and rejections.
+        // I preserve assessment approval records.
         executeSqlFile(conn, REVIEWS_MIGRATION_FILE);
     }
 
@@ -280,7 +281,7 @@ public class DatabaseManager {
     private static void ensureFindingsTables(Connection conn)
             throws SQLException, IOException {
 
-        // I prepare findings and corrective actions.
+        // I preserve findings and corrective actions.
         executeSqlFile(conn, FINDINGS_MIGRATION_FILE);
     }
 
@@ -292,25 +293,40 @@ public class DatabaseManager {
             Connection conn)
             throws SQLException, IOException {
 
-        // I preserve independent verification decisions
-        // and the reviewer's supporting reasoning.
+        // I preserve independent verification decisions.
         executeSqlFile(conn, VERIFICATION_MIGRATION_FILE);
     }
 
     // ========================================================
-    // 12. CREATING FINDING CLOSURE TABLES
+    // 12. CREATING FORMAL FINDING CLOSURE TABLES
     // ========================================================
 
     private static void ensureClosureTables(Connection conn)
             throws SQLException, IOException {
 
-        // I prepare formal closure records while
-        // preserving existing findings and reviews.
+        // I preserve closure decisions and records.
         executeSqlFile(conn, CLOSURE_MIGRATION_FILE);
     }
 
     // ========================================================
-    // 13. PREPARING MY DATABASE
+    // 13. CREATING AUTHENTICATION TABLES - NEW v1.4
+    // ========================================================
+
+    private static void ensureAuthenticationTables(
+            Connection conn)
+            throws SQLException, IOException {
+
+        // I create the tables for login accounts,
+        // security roles and account-role relationships.
+        //
+        // I do not change existing employee IDs.
+        // I do not create any passwords automatically.
+
+        executeSqlFile(conn, AUTH_MIGRATION_FILE);
+    }
+
+    // ========================================================
+    // 14. PREPARING MY DATABASE
     // ========================================================
 
     public boolean createTables() {
@@ -323,34 +339,38 @@ public class DatabaseManager {
 
         try (Connection conn = connect()) {
 
-            // I create my original database tables.
+            // I prepare my original database schema.
             loadSchema(conn);
 
-            // I upgrade older risk records.
+            // I upgrade my older risk records.
             ensureStatusColumn(conn);
 
-            // I prepare the risk audit trail.
+            // I preserve risk audit history.
             ensureAuditTable(conn);
 
-            // I prepare GRC projects and tasks.
+            // I prepare my GRC Project Workspace.
             ensureProjectTables(conn);
 
-            // I prepare controls, tests and evidence.
+            // I prepare security controls and evidence.
             ensureControlTables(conn);
 
-            // I prepare independent assessment reviews.
+            // I prepare assessment reviews.
             ensureAssessmentReviewTables(conn);
 
-            // I prepare findings and corrective actions.
+            // I prepare findings and remediation.
             ensureFindingsTables(conn);
 
-            // I prepare independent remediation verification.
+            // I prepare independent verification.
             ensureVerificationTables(conn);
 
-            // I prepare formal finding closure records.
+            // I prepare formal finding closure.
             ensureClosureTables(conn);
 
-            // I seed my original fictional employee.
+            // NEW v1.4:
+            // I create my authentication tables.
+            ensureAuthenticationTables(conn);
+
+            // I preserve my original fictional employee.
             addUserSql = SqlLoader.loadSql(ADD_USER_FILE);
 
             try (Statement stmt = conn.createStatement()) {
@@ -374,5 +394,4 @@ public class DatabaseManager {
         }
     }
 }
-
 

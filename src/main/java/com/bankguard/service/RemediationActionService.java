@@ -2,19 +2,22 @@
 package com.bankguard.service;
 
 // ============================================================
-// BANKGUARD v1.2 - REMEDIATION ACTION SERVICE
+// BANKGUARD v1.4 - SECURED REMEDIATION ACTION SERVICE
 // ============================================================
 
 // ============================================================
 // IMPORTS
 // ============================================================
 
-// I import my remediation model and repositories.
-// I use them to manage and validate corrective actions.
-
+// I reuse my existing remediation model and repositories.
 import com.bankguard.model.RemediationAction;
 import com.bankguard.repository.RemediationActionRepository;
 import com.bankguard.repository.EmployeeRepository;
+
+// I use the authenticated session and security permissions.
+import com.bankguard.security.SessionManager;
+import com.bankguard.security.AuthorizationService;
+import com.bankguard.security.Permission;
 
 import java.io.IOException;
 import java.sql.SQLException;
@@ -28,26 +31,51 @@ public class RemediationActionService {
     // 1. DECLARATIONS
     // ========================================================
 
-    // I use this repository to save, retrieve
-    // and complete remediation actions.
     private final RemediationActionRepository actionRepository;
-
-    // I use this repository to verify employee IDs.
     private final EmployeeRepository employeeRepository;
+
+    private final AuthorizationService authorization;
 
     // ========================================================
     // 2. INITIALISATION
     // ========================================================
 
-    public RemediationActionService() {
+    public RemediationActionService(SessionManager sessions) {
 
-        // I prepare my repositories.
+        // ========== VALIDATION ==========
+
+        if (sessions == null) {
+
+            throw new IllegalArgumentException(
+                    "Session manager is required."
+            );
+        }
+
+        // ========== INITIALISATION ==========
+
         actionRepository = new RemediationActionRepository();
         employeeRepository = new EmployeeRepository();
+
+        authorization = new AuthorizationService(sessions);
     }
 
     // ========================================================
-    // 3. REGISTERING A CORRECTIVE ACTION
+    // 3. TEMPORARY LEGACY CONSTRUCTOR
+    // ========================================================
+
+    @Deprecated
+    public RemediationActionService() {
+
+        // I preserve this constructor so existing
+        // dependencies can still be migrated.
+        actionRepository = new RemediationActionRepository();
+        employeeRepository = new EmployeeRepository();
+
+        authorization = null;
+    }
+
+    // ========================================================
+    // 4. REGISTERING CORRECTIVE ACTIONS
     // ========================================================
 
     public String registerAction(
@@ -61,44 +89,45 @@ public class RemediationActionService {
         LocalDate deadline;
         int rowsInserted;
 
-        // ========== INITIALISATION ==========
-
-        rowsInserted = 0;
-
         // ========== VALIDATION ==========
 
-        // I require a valid finding ID.
+        // I require a signed-in employee with
+        // permission to manage remediation work.
+        if (authorization == null) {
+
+            return "Remediation rejected: authentication required.";
+        }
+
+        authorization.requirePermission(
+                Permission.MANAGE_REMEDIATION
+        );
+
         if (findingId <= 0) {
 
             return "Invalid finding ID.";
         }
 
-        // I require a registered employee ID.
         if (assignedTo <= 0) {
 
             return "Invalid assigned employee ID.";
         }
 
-        // I require a description of the corrective work.
         if (description == null || description.isBlank()) {
 
             return "Action description is required.";
         }
 
-        // I limit the length of the action description.
         if (description.trim().length() > 3000) {
 
             return "Action description cannot exceed "
                     + "3000 characters.";
         }
 
-        // I require a remediation deadline.
         if (dueDate == null || dueDate.isBlank()) {
 
             return "Action due date is required.";
         }
 
-        // I check that the date is valid.
         try {
 
             deadline = LocalDate.parse(dueDate.trim());
@@ -108,31 +137,35 @@ public class RemediationActionService {
             return "Invalid due date. Use YYYY-MM-DD.";
         }
 
-        // I prevent new actions from having past deadlines.
         if (deadline.isBefore(LocalDate.now())) {
 
             return "Action due date cannot be in the past.";
         }
 
+        // ========== INITIALISATION ==========
+
+        rowsInserted = 0;
+
         // ========== PROCESSING ==========
 
         try {
 
-            // I confirm that the finding exists.
+            // I confirm the finding exists.
             if (!actionRepository.findingExists(findingId)) {
 
                 return "Finding not found. "
                         + "Register the finding first.";
             }
 
-            // I confirm that the employee exists.
-            if (!employeeRepository.employeeExists(assignedTo)) {
+            // I confirm the assigned employee exists.
+            if (!employeeRepository.employeeExists(
+                    assignedTo)) {
 
                 return "Assigned employee not found. "
                         + "Choose a registered employee.";
             }
 
-            // I register the corrective action.
+            // I register the action and selected owner.
             rowsInserted = actionRepository.registerAction(
                     findingId,
                     description.trim(),
@@ -151,13 +184,12 @@ public class RemediationActionService {
 
         } catch (SQLException | IOException e) {
 
-            return "Remediation registration failed: "
-                    + e.getMessage();
+            return "Remediation registration failed.";
         }
     }
 
     // ========================================================
-    // 4. VIEWING ACTIONS LINKED TO A FINDING
+    // 5. VIEWING REMEDIATION ACTIONS
     // ========================================================
 
     public List<RemediationAction> getActionsByFinding(
@@ -166,88 +198,100 @@ public class RemediationActionService {
 
         // ========== VALIDATION ==========
 
-        // I require a valid finding ID.
+        if (authorization == null) {
+
+            throw new SecurityException(
+                    "Authentication required."
+            );
+        }
+
+        authorization.requirePermission(
+                Permission.VIEW_GRC_RECORDS
+        );
+
         if (findingId <= 0) {
 
             throw new IllegalArgumentException(
-                    "Finding ID must be greater than zero.");
+                    "Finding ID must be greater than zero."
+            );
         }
 
         // ========== OUTPUT ==========
 
-        // I retrieve corrective actions linked
-        // to the selected finding.
-        return actionRepository.findActionsByFinding(findingId);
+        return actionRepository.findActionsByFinding(
+                findingId
+        );
     }
 
     // ========================================================
-    // 5. COMPLETING A REMEDIATION ACTION
+    // 6. COMPLETING REMEDIATION SECURELY
     // ========================================================
 
     public String completeAction(
             int actionId,
-            int actingEmployeeId,
             String evidenceReference) {
 
         // ========== DECLARATIONS ==========
 
+        SessionManager.Identity employee;
         int rowsUpdated;
-
-        // ========== INITIALISATION ==========
-
-        rowsUpdated = 0;
 
         // ========== VALIDATION ==========
 
-        // I require a valid remediation action ID.
+        if (authorization == null) {
+
+            return "Completion rejected: authentication required.";
+        }
+
+        // I obtain the acting employee's identity
+        // from the verified authentication session.
+        employee = authorization.requirePermission(
+                Permission.MANAGE_REMEDIATION
+        );
+
         if (actionId <= 0) {
 
             return "Invalid remediation action ID.";
         }
 
-        // I require a valid employee ID.
-        if (actingEmployeeId <= 0) {
-
-            return "Invalid acting employee ID.";
-        }
-
-        // I require evidence before marking
-        // corrective work as completed.
         if (evidenceReference == null
                 || evidenceReference.isBlank()) {
 
             return "Completion evidence is required.";
         }
 
-        // I limit the evidence reference length.
         if (evidenceReference.trim().length() > 2000) {
 
             return "Completion evidence cannot exceed "
                     + "2000 characters.";
         }
 
+        // ========== INITIALISATION ==========
+
+        rowsUpdated = 0;
+
         // ========== PROCESSING ==========
 
         try {
 
-            // I confirm that the reported employee
-            // exists in the employee register.
+            // I confirm the authenticated employee
+            // still exists in the employee register.
             if (!employeeRepository.employeeExists(
-                    actingEmployeeId)) {
+                    employee.employeeId())) {
 
-                return "Acting employee not found.";
+                return "Authenticated employee not found.";
             }
 
-            // I let my repository check whether:
-            // 1. The action exists.
-            // 2. The employee is assigned to the action.
+            // I let the existing repository verify:
+            // 1. The remediation action exists.
+            // 2. The signed-in employee is assigned.
             // 3. The action is not already completed.
-            // 4. The linked finding is not closed.
+            // 4. The linked finding is still open.
             //
-            // I save the status and evidence together.
+            // I preserve the existing database rules.
             rowsUpdated = actionRepository.completeAction(
                     actionId,
-                    actingEmployeeId,
+                    employee.employeeId(),
                     evidenceReference.trim()
             );
 
@@ -260,8 +304,6 @@ public class RemediationActionService {
                         + "required before finding closure.";
             }
 
-            // I reject completion if the database
-            // did not update the selected action.
             return "Completion rejected. The action may not "
                     + "exist, may belong to another employee, "
                     + "may already be completed, or its "
@@ -269,8 +311,23 @@ public class RemediationActionService {
 
         } catch (SQLException | IOException e) {
 
-            return "Remediation completion failed: "
-                    + e.getMessage();
+            return "Remediation completion failed.";
         }
+    }
+
+    // ========================================================
+    // 7. BLOCKING MANUAL ACTING EMPLOYEE IDS
+    // ========================================================
+
+    @Deprecated
+    public String completeAction(
+            int actionId,
+            int actingEmployeeId,
+            String evidenceReference) {
+
+        // I reject attempts to supply an employee
+        // identity instead of proving it through login.
+        return "Completion rejected: authentication required. "
+                + "Use the authenticated workflow.";
     }
 }

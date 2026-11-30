@@ -130,7 +130,7 @@ public class FindingTest extends TestCase {
         }
 
         // I initialise the finding service.
-        findingService = new FindingService();
+        findingService = new AuthenticatedLegacyTestServices.Findings();
     }
 
     // ========================================================

@@ -189,12 +189,12 @@ public class FindingClosureTest extends TestCase {
         }
 
         // I initialise the services I want to test.
-        actionService = new RemediationActionService();
+        actionService = new AuthenticatedLegacyTestServices.Remediation();
 
         verificationService =
-                new RemediationVerificationService();
+                new AuthenticatedLegacyTestServices.Verifications();
 
-        closureService = new FindingClosureService();
+        closureService = new AuthenticatedLegacyTestServices.Closures();
     }
 
     // ========================================================

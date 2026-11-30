@@ -2,15 +2,21 @@
 package com.bankguard.service;
 
 // ============================================================
-// BANKGUARD v1.0 - PROJECT TASK SERVICE
+// BANKGUARD v1.4 - AUTHENTICATED PROJECT TASK SERVICE
 // ============================================================
 
-// I use this service to manage the tasks inside
-// my practical GRC projects.
+// ============================================================
+// IMPORTS
+// ============================================================
 
 import com.bankguard.model.ProjectTask;
+
 import com.bankguard.repository.GrcProjectRepository;
 import com.bankguard.repository.ProjectTaskRepository;
+
+import com.bankguard.security.AuthorizationService;
+import com.bankguard.security.Permission;
+import com.bankguard.security.SessionManager;
 
 import java.io.IOException;
 import java.sql.SQLException;
@@ -22,25 +28,58 @@ public class ProjectTaskService {
     // 1. DECLARATIONS
     // ========================================================
 
-    // I use this repository to work with my tasks.
     private final ProjectTaskRepository taskRepository;
-
-    // I use this repository to verify project IDs.
     private final GrcProjectRepository projectRepository;
+    private final AuthorizationService authorization;
 
     // ========================================================
     // 2. INITIALISATION
     // ========================================================
 
-    public ProjectTaskService() {
+    public ProjectTaskService(SessionManager sessions) {
 
-        // I initialise the repositories I need.
+        // ========== VALIDATION ==========
+
+        if (sessions == null) {
+            throw new IllegalArgumentException(
+                    "Session manager is required."
+            );
+        }
+
+        // ========== INITIALISATION ==========
+
         taskRepository = new ProjectTaskRepository();
         projectRepository = new GrcProjectRepository();
+        authorization = new AuthorizationService(sessions);
+    }
+
+    @Deprecated
+    public ProjectTaskService() {
+
+        // I preserve compilation while blocking
+        // unauthenticated use.
+        taskRepository = new ProjectTaskRepository();
+        projectRepository = new GrcProjectRepository();
+        authorization = null;
     }
 
     // ========================================================
-    // 3. CREATING A NEW PROJECT TASK
+    // 3. PERMISSION CHECKS
+    // ========================================================
+
+    private void requirePermission(Permission permission) {
+
+        if (authorization == null) {
+            throw new SecurityException(
+                    "Authentication required."
+            );
+        }
+
+        authorization.requirePermission(permission);
+    }
+
+    // ========================================================
+    // 4. CREATING PROJECT TASKS
     // ========================================================
 
     public String createTask(
@@ -50,73 +89,59 @@ public class ProjectTaskService {
 
         // ========== VALIDATION ==========
 
-        // I require a valid project ID.
-        if (projectId <= 0) {
+        requirePermission(Permission.RECORD_ASSESSMENT);
 
+        if (projectId <= 0) {
             return "Invalid project ID.";
         }
 
-        // I require a task name.
         if (taskName == null || taskName.isBlank()) {
-
             return "Task name is required.";
         }
 
-        // I limit the task name length.
         if (taskName.trim().length() > 150) {
-
             return "Task name cannot exceed 150 characters.";
         }
 
-        // I allow a task description to be empty,
-        // but I do not accept descriptions that are too long.
         if (description != null
                 && description.trim().length() > 2000) {
 
-            return "Task description cannot exceed "
-                    + "2000 characters.";
+            return "Task description cannot exceed 2000 characters.";
         }
 
         // ========== PROCESSING ==========
 
         try {
 
-            // I make sure the project exists before
-            // assigning a task to it.
+            // I check that the project exists.
             if (!projectRepository.projectExists(projectId)) {
 
-                return "Project not found. "
-                        + "Create the project first.";
+                return "Project not found. Create the project first.";
             }
 
-            // I use an empty description if none was given.
-            String cleanDescription =
+            String validDescription =
                     description == null ? "" : description.trim();
 
-            // I save my task under the selected project.
             int rowsInserted = taskRepository.createTask(
                     projectId,
                     taskName.trim(),
-                    cleanDescription
+                    validDescription
             );
 
             // ========== OUTPUT ==========
 
-            if (rowsInserted > 0) {
-
-                return "Project task created successfully!";
-            }
-
-            return "Project task was not created.";
+            return rowsInserted > 0
+                    ? "Project task created successfully!"
+                    : "Project task was not created.";
 
         } catch (SQLException | IOException e) {
 
-            return "Task creation failed: " + e.getMessage();
+            return "Task creation failed.";
         }
     }
 
     // ========================================================
-    // 4. VIEWING TASKS FOR A GRC PROJECT
+    // 5. VIEWING PROJECT TASKS
     // ========================================================
 
     public List<ProjectTask> getProjectTasks(int projectId)
@@ -124,10 +149,13 @@ public class ProjectTaskService {
 
         // ========== VALIDATION ==========
 
+        requirePermission(Permission.VIEW_GRC_RECORDS);
+
         if (projectId <= 0) {
 
             throw new IllegalArgumentException(
-                    "Project ID must be greater than zero.");
+                    "Project ID must be greater than zero."
+            );
         }
 
         // ========== OUTPUT ==========
@@ -136,7 +164,7 @@ public class ProjectTaskService {
     }
 
     // ========================================================
-    // 5. UPDATING THE STATUS OF A PROJECT TASK
+    // 6. CHANGING TASK STATUS
     // ========================================================
 
     public String changeTaskStatus(
@@ -144,26 +172,20 @@ public class ProjectTaskService {
             int taskId,
             String newStatus) {
 
-        // ========== DECLARATIONS ==========
-
-        String validStatus;
-        int rowsUpdated;
-
-        // ========== INITIALISATION ==========
-
-        validStatus = null;
-        rowsUpdated = 0;
-
         // ========== VALIDATION ==========
 
-        // I need valid IDs for the project and task.
-        if (projectId <= 0 || taskId <= 0) {
+        requirePermission(Permission.RECORD_ASSESSMENT);
 
+        if (projectId <= 0 || taskId <= 0) {
             return "Invalid project or task ID.";
         }
 
-        // I only accept the task statuses
-        // supported by my database.
+        // ========== INITIALISATION ==========
+
+        String validStatus = null;
+
+        // ========== PROCESSING ==========
+
         if (newStatus != null) {
 
             switch (newStatus.trim().toLowerCase()) {
@@ -184,24 +206,19 @@ public class ProjectTaskService {
 
         if (validStatus == null) {
 
-            return "Invalid task status. "
-                    + "Choose Not Started, In Progress "
-                    + "or Completed.";
+            return "Invalid task status. Choose Not Started, "
+                    + "In Progress or Completed.";
         }
 
-        // ========== PROCESSING ==========
+        // ========== DATABASE PROCESSING ==========
 
         try {
 
-            // I check whether the selected project exists.
             if (!projectRepository.projectExists(projectId)) {
-
                 return "Project not found.";
             }
 
-            // I update only a task linked
-            // to the selected project.
-            rowsUpdated = taskRepository.updateTaskStatus(
+            int rowsUpdated = taskRepository.updateTaskStatus(
                     projectId,
                     taskId,
                     validStatus
@@ -209,23 +226,18 @@ public class ProjectTaskService {
 
             // ========== OUTPUT ==========
 
-            if (rowsUpdated > 0) {
-
-                return "Task status updated to: "
-                        + validStatus;
-            }
-
-            return "Task not found in the selected project.";
+            return rowsUpdated > 0
+                    ? "Task status updated to: " + validStatus
+                    : "Task not found in the selected project.";
 
         } catch (SQLException | IOException e) {
 
-            return "Task status update failed: "
-                    + e.getMessage();
+            return "Task status update failed.";
         }
     }
 
     // ========================================================
-    // 6. CALCULATING MY PROJECT PROGRESS
+    // 7. CALCULATING PROJECT PROGRESS
     // ========================================================
 
     public int getProjectProgress(int projectId)
@@ -233,23 +245,24 @@ public class ProjectTaskService {
 
         // ========== VALIDATION ==========
 
+        requirePermission(Permission.VIEW_GRC_RECORDS);
+
         if (projectId <= 0) {
 
             throw new IllegalArgumentException(
-                    "Project ID must be greater than zero.");
+                    "Project ID must be greater than zero."
+            );
         }
 
-        // I reject project IDs that do not exist.
         if (!projectRepository.projectExists(projectId)) {
 
             throw new IllegalArgumentException(
-                    "Project not found.");
+                    "Project not found."
+            );
         }
 
         // ========== OUTPUT ==========
 
-        // I calculate progress using completed tasks.
         return taskRepository.calculateProgress(projectId);
     }
 }
-

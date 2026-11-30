@@ -2,14 +2,19 @@
 package com.bankguard.service;
 
 // ============================================================
-// BANKGUARD v1.0 - GRC PROJECT SERVICE
+// BANKGUARD v1.4 - AUTHENTICATED GRC PROJECT SERVICE
 // ============================================================
 
-// I use this service to apply my business rules
-// before creating or retrieving GRC projects.
+// ============================================================
+// IMPORTS
+// ============================================================
 
 import com.bankguard.model.GrcProject;
 import com.bankguard.repository.GrcProjectRepository;
+
+import com.bankguard.security.AuthorizationService;
+import com.bankguard.security.Permission;
+import com.bankguard.security.SessionManager;
 
 import java.io.IOException;
 import java.sql.SQLException;
@@ -21,21 +26,52 @@ public class GrcProjectService {
     // 1. DECLARATIONS
     // ========================================================
 
-    // I use my repository to communicate with SQLite.
     private final GrcProjectRepository projectRepository;
+    private final AuthorizationService authorization;
 
     // ========================================================
     // 2. INITIALISATION
     // ========================================================
 
+    public GrcProjectService(SessionManager sessions) {
+
+        // I require an authenticated session manager.
+        if (sessions == null) {
+            throw new IllegalArgumentException(
+                    "Session manager is required."
+            );
+        }
+
+        projectRepository = new GrcProjectRepository();
+        authorization = new AuthorizationService(sessions);
+    }
+
+    // I preserve the old constructor for compilation only.
+    // An unauthenticated instance cannot operate on projects.
+    @Deprecated
     public GrcProjectService() {
 
-        // I prepare my repository when the service starts.
         projectRepository = new GrcProjectRepository();
+        authorization = null;
     }
 
     // ========================================================
-    // 3. CREATING A NEW GRC PROJECT
+    // 3. ENFORCING AUTHORISATION
+    // ========================================================
+
+    private void requirePermission(Permission permission) {
+
+        if (authorization == null) {
+            throw new SecurityException(
+                    "Authentication required."
+            );
+        }
+
+        authorization.requirePermission(permission);
+    }
+
+    // ========================================================
+    // 4. CREATING A GRC PROJECT
     // ========================================================
 
     public String createProject(
@@ -45,48 +81,37 @@ public class GrcProjectService {
 
         // ========== VALIDATION ==========
 
-        // I require a meaningful project name.
-        if (projectName == null || projectName.isBlank()) {
+        // I require an authenticated Risk Analyst.
+        requirePermission(Permission.REGISTER_RISK);
 
+        if (projectName == null || projectName.isBlank()) {
             return "Project name is required.";
         }
 
-        // I require a description of the work.
         if (description == null || description.isBlank()) {
-
             return "Project description is required.";
         }
 
-        // I require a category to classify my GRC work.
         if (category == null || category.isBlank()) {
-
             return "Project category is required.";
         }
 
-        // I limit field lengths to keep records manageable.
         if (projectName.trim().length() > 150) {
-
             return "Project name cannot exceed 150 characters.";
         }
 
         if (description.trim().length() > 2000) {
-
-            return "Project description cannot exceed "
-                    + "2000 characters.";
+            return "Project description cannot exceed 2000 characters.";
         }
 
         if (category.trim().length() > 100) {
-
-            return "Project category cannot exceed "
-                    + "100 characters.";
+            return "Project category cannot exceed 100 characters.";
         }
 
         // ========== PROCESSING ==========
 
         try {
 
-            // I send the validated information
-            // to my project repository.
             int rowsInserted = projectRepository.createProject(
                     projectName.trim(),
                     description.trim(),
@@ -95,48 +120,41 @@ public class GrcProjectService {
 
             // ========== OUTPUT ==========
 
-            if (rowsInserted > 0) {
-
-                return "GRC project created successfully!";
-            }
-
-            return "Project was not created.";
+            return rowsInserted > 0
+                    ? "GRC project created successfully!"
+                    : "Project was not created.";
 
         } catch (SQLException | IOException e) {
 
-            return "Project creation failed: "
-                    + e.getMessage();
+            return "Project creation failed.";
         }
     }
 
     // ========================================================
-    // 4. VIEWING ALL MY GRC PROJECTS
+    // 5. VIEWING GRC PROJECTS
     // ========================================================
 
     public List<GrcProject> getAllProjects()
             throws SQLException, IOException {
 
-        // I retrieve the projects saved in my database.
+        requirePermission(Permission.VIEW_GRC_RECORDS);
+
         return projectRepository.findAllProjects();
     }
 
     // ========================================================
-    // 5. CHECKING WHETHER A PROJECT EXISTS
+    // 6. CHECKING PROJECT EXISTENCE
     // ========================================================
 
     public boolean projectExists(int projectId)
             throws SQLException, IOException {
 
-        // ========== VALIDATION ==========
+        requirePermission(Permission.VIEW_GRC_RECORDS);
 
         if (projectId <= 0) {
-
             return false;
         }
-
-        // ========== OUTPUT ==========
 
         return projectRepository.projectExists(projectId);
     }
 }
-

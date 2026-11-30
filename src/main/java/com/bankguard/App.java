@@ -2,19 +2,41 @@
 package com.bankguard;
 
 // ============================================================
+// BANKGUARD v1.4 - MAIN APPLICATION
+// ============================================================
+
+// ============================================================
 // IMPORTS
 // ============================================================
 
-// I import these classes to prepare my database
-// and start my console application.
-
+// I use my existing SQLite database manager.
 import com.bankguard.database.DatabaseManager;
-import com.bankguard.ui.ConsoleMenu;
 
-public class App {
+// I prepare the authentication tables and security roles.
+import com.bankguard.security.SecuritySetup;
+
+// I use my first-administrator setup.
+import com.bankguard.security.AdminBootstrap;
+
+// I start the authenticated BankGuard menu.
+import com.bankguard.ui.AuthenticationMenu;
+
+import java.sql.SQLException;
+import java.util.Scanner;
+
+public final class App {
 
     // ========================================================
-    // 1. STARTING BANKGUARD
+    // 1. INITIALISATION
+    // ========================================================
+
+    private App() {
+
+        // I do not need to create an App object.
+    }
+
+    // ========================================================
+    // 2. STARTING BANKGUARD
     // ========================================================
 
     public static void main(String[] args) {
@@ -22,31 +44,93 @@ public class App {
         // ========== DECLARATIONS ==========
 
         DatabaseManager databaseManager;
-        ConsoleMenu consoleMenu;
-
+        boolean databaseReady;
+        boolean bootstrapRequested;
 
         // ========== INITIALISATION ==========
 
-        // I prepare the classes I need to start my system.
         databaseManager = new DatabaseManager();
-        consoleMenu = new ConsoleMenu();
 
+        bootstrapRequested = args != null
+                && args.length == 1
+                && "--bootstrap-admin".equals(args[0]);
+
+        // ========== VALIDATION ==========
+
+        // I reject unknown command-line arguments.
+        if (args != null && args.length > 0
+                && !bootstrapRequested) {
+
+            System.out.println(
+                    "Invalid startup option."
+            );
+
+            return;
+        }
 
         // ========== PROCESSING ==========
 
-        // I prepare my SQLite database before opening
-        // the menu so that my tables are ready.
-        boolean databaseReady = databaseManager.createTables();
+        // I create and upgrade the existing
+        // BankGuard database tables first.
+        databaseReady = databaseManager.createTables();
 
-        // I only open the menu when setup succeeds.
-        if (databaseReady) {
-
-            consoleMenu.start();
-
-        } else {
+        if (!databaseReady) {
 
             System.out.println(
-                    "BankGuard could not start. Check database setup.");
+                    "BankGuard could not start. "
+                    + "Check database setup."
+            );
+
+            return;
+        }
+
+        // ========== SECURITY SETUP ==========
+
+        try {
+
+            // I initialise authentication roles,
+            // security audit logs and session versions.
+            //
+            // I must do this before allowing login.
+            SecuritySetup.initialiseRoles();
+
+        } catch (SQLException e) {
+
+            System.out.println(
+                    "BankGuard security setup failed. "
+                    + "The application will not start."
+            );
+
+            return;
+        }
+
+        // ========== ADMINISTRATOR BOOTSTRAP ==========
+
+        if (bootstrapRequested) {
+
+            // I only run this when the special
+            // administrator setup option is supplied.
+            AdminBootstrap.run();
+
+            return;
+        }
+
+        // ========== AUTHENTICATED APPLICATION ==========
+
+        // I start BankGuard's local console interface
+        // after its database and security setup succeed.
+        Scanner input = new Scanner(System.in);
+
+        try {
+
+            AuthenticationMenu authenticationMenu =
+                    new AuthenticationMenu(input);
+
+            authenticationMenu.start();
+
+        } finally {
+
+            input.close();
         }
     }
 }

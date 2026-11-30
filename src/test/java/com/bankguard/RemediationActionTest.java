@@ -146,7 +146,7 @@ public class RemediationActionTest extends TestCase {
         }
 
         // I prepare the service I want to test.
-        actionService = new RemediationActionService();
+        actionService = new AuthenticatedLegacyTestServices.Remediation();
     }
 
     // ========================================================

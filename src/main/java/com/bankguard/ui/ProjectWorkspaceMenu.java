@@ -2,14 +2,20 @@
 package com.bankguard.ui;
 
 // ============================================================
-// BANKGUARD v1.0 - GRC PROJECT WORKSPACE
+// BANKGUARD v1.4 - AUTHENTICATED PROJECT WORKSPACE MENU
 // ============================================================
 
-// I use this menu to manage practical GRC projects.
-// Each project can contain tasks and track my progress.
+// ============================================================
+// IMPORTS
+// ============================================================
 
 import com.bankguard.model.GrcProject;
 import com.bankguard.model.ProjectTask;
+
+import com.bankguard.security.AuthorizationService;
+import com.bankguard.security.Permission;
+import com.bankguard.security.SessionManager;
+
 import com.bankguard.service.GrcProjectService;
 import com.bankguard.service.ProjectTaskService;
 
@@ -18,13 +24,14 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Scanner;
 
-public class ProjectWorkspaceMenu {
+public final class ProjectWorkspaceMenu {
 
     // ========================================================
     // 1. DECLARATIONS
     // ========================================================
 
     private final Scanner input;
+    private final AuthorizationService authorization;
     private final GrcProjectService projectService;
     private final ProjectTaskService taskService;
 
@@ -32,40 +39,78 @@ public class ProjectWorkspaceMenu {
     // 2. INITIALISATION
     // ========================================================
 
-    public ProjectWorkspaceMenu(Scanner input) {
+    public ProjectWorkspaceMenu(
+            Scanner input,
+            SessionManager sessions) {
 
-        // I reuse the main menu's Scanner.
-        // This prevents multiple Scanners from competing
-        // for input from the same keyboard.
+        // ========== VALIDATION ==========
+
+        if (input == null || sessions == null) {
+
+            throw new IllegalArgumentException(
+                    "Input and session manager are required."
+            );
+        }
+
+        // ========== INITIALISATION ==========
 
         this.input = input;
 
-        // I initialise my project management services.
-        projectService = new GrcProjectService();
-        taskService = new ProjectTaskService();
+        authorization = new AuthorizationService(sessions);
+
+        projectService = new GrcProjectService(sessions);
+
+        taskService = new ProjectTaskService(sessions);
+    }
+
+    // I block the old menu constructor,
+    // which had no authenticated session.
+    @Deprecated
+    public ProjectWorkspaceMenu(Scanner input) {
+
+        if (input == null) {
+
+            throw new IllegalArgumentException(
+                    "Input reader is required."
+            );
+        }
+
+        this.input = input;
+        authorization = null;
+        projectService = null;
+        taskService = null;
     }
 
     // ========================================================
-    // 3. STARTING MY PROJECT WORKSPACE
+    // 3. STARTING THE WORKSPACE
     // ========================================================
 
     public void start() {
 
-        // ========== DECLARATIONS ==========
+        // ========== VALIDATION ==========
 
-        boolean running;
-        String choice;
+        if (authorization == null) {
+
+            throw new SecurityException(
+                    "Authentication required."
+            );
+        }
 
         // ========== INITIALISATION ==========
 
-        running = true;
+        boolean running = true;
 
         // ========== PROCESSING ==========
 
         while (running) {
 
+            authorization.requirePermission(
+                    Permission.VIEW_GRC_RECORDS
+            );
+
             System.out.println(
-                    "\n========== GRC PROJECT WORKSPACE ==========");
+                    "\n========== GRC PROJECT WORKSPACE =========="
+            );
 
             System.out.println("1. Create a new GRC project");
             System.out.println("2. View all GRC projects");
@@ -73,271 +118,217 @@ public class ProjectWorkspaceMenu {
             System.out.println("4. View project tasks");
             System.out.println("5. Update task status");
             System.out.println("6. View project progress");
-            System.out.println("7. Return to main menu");
+            System.out.println("7. Return to GRC workspace");
 
-            System.out.print("\nChoose an option: ");
-            choice = input.nextLine().trim();
+            String choice = readText(
+                    "Choose an option: "
+            );
 
             // ========== MENU SELECTION ==========
 
-            switch (choice) {
+            try {
 
-                case "1" -> createProject();
+                switch (choice) {
 
-                case "2" -> viewProjects();
+                    case "1" -> createProject();
 
-                case "3" -> addTask();
+                    case "2" -> viewProjects();
 
-                case "4" -> viewTasks();
+                    case "3" -> addTask();
 
-                case "5" -> updateTaskStatus();
+                    case "4" -> viewTasks();
 
-                case "6" -> viewProgress();
+                    case "5" -> updateTaskStatus();
 
-                case "7" -> {
+                    case "6" -> viewProgress();
 
-                    running = false;
+                    case "7" -> running = false;
 
-                    System.out.println(
-                            "Returning to BankGuard main menu...");
+                    default -> System.out.println(
+                            "Invalid option."
+                    );
                 }
 
-                default -> System.out.println(
-                        "Invalid option. Please try again.");
+            } catch (SecurityException e) {
+
+                System.out.println(
+                        "Access denied: " + e.getMessage()
+                );
+
+            } catch (SQLException | IOException e) {
+
+                System.out.println(
+                        "Unable to retrieve project records."
+                );
+
+            } catch (IllegalArgumentException e) {
+
+                System.out.println(
+                        "Invalid request: " + e.getMessage()
+                );
             }
         }
-
-        // I do not close Scanner here.
-        // The main BankGuard menu still needs it.
     }
 
     // ========================================================
-    // 4. CREATING A NEW GRC PROJECT
+    // 4. PROJECT REGISTRATION
     // ========================================================
 
     private void createProject() {
 
-        // ========== DECLARATIONS ==========
+        // ========== VALIDATION ==========
 
-        String name;
-        String description;
-        String category;
-        String result;
+        authorization.requirePermission(
+                Permission.REGISTER_RISK
+        );
+
+        // ========== INPUT ==========
+
+        String name = readText("Project name: ");
+
+        String description = readText(
+                "Project description: "
+        );
+
+        System.out.println(
+                "Categories: IT Risk, PCI DSS, Control Testing, "
+                + "Third-Party Risk, AI Governance"
+        );
+
+        String category = readText(
+                "Project category: "
+        );
 
         // ========== PROCESSING ==========
 
         System.out.println(
-                "\n========== CREATE GRC PROJECT ==========");
-
-        System.out.print("Project name: ");
-        name = input.nextLine();
-
-        System.out.print("Project description: ");
-        description = input.nextLine();
-
-        System.out.println("\nExamples of project categories:");
-        System.out.println("- IT Risk Assessment");
-        System.out.println("- PCI DSS Compliance");
-        System.out.println("- Control Testing");
-        System.out.println("- Third-Party Risk");
-        System.out.println("- AI Governance");
-
-        System.out.print("\nProject category: ");
-        category = input.nextLine();
-
-        // I ask my service to validate the information
-        // before saving the project.
-        result = projectService.createProject(
-                name,
-                description,
-                category
+                projectService.createProject(
+                        name,
+                        description,
+                        category
+                )
         );
-
-        // ========== OUTPUT ==========
-
-        System.out.println(result);
     }
 
     // ========================================================
-    // 5. VIEWING ALL MY GRC PROJECTS
+    // 5. VIEWING PROJECTS
     // ========================================================
 
-    private void viewProjects() {
+    private void viewProjects()
+            throws SQLException, IOException {
 
-        // ========== DECLARATIONS ==========
+        // ========== VALIDATION ==========
 
-        List<GrcProject> projects;
+        authorization.requirePermission(
+                Permission.VIEW_GRC_RECORDS
+        );
 
         // ========== PROCESSING ==========
 
-        try {
+        List<GrcProject> projects =
+                projectService.getAllProjects();
 
-            projects = projectService.getAllProjects();
-
-            System.out.println(
-                    "\n========== MY GRC PROJECTS ==========");
-
-            if (projects.isEmpty()) {
-
-                System.out.println(
-                        "No GRC projects registered yet.");
-
-                return;
-            }
-
-            // ========== OUTPUT ==========
-
-            for (GrcProject project : projects) {
-
-                System.out.println(
-                        "\n--------------------------------------");
-
-                System.out.println(
-                        "Project ID: P-" + project.getProjectId());
-
-                System.out.println(
-                        "Project: " + project.getProjectName());
-
-                System.out.println(
-                        "Description: " + project.getDescription());
-
-                System.out.println(
-                        "Category: " + project.getCategory());
-
-                System.out.println(
-                        "Status: " + project.getStatus());
-
-                System.out.println(
-                        "Created (UTC): " + project.getCreatedAt());
-            }
-
-        } catch (SQLException | IOException e) {
+        if (projects.isEmpty()) {
 
             System.out.println(
-                    "Error viewing projects: " + e.getMessage());
+                    "No GRC projects registered yet."
+            );
+
+            return;
+        }
+
+        // ========== OUTPUT ==========
+
+        for (GrcProject project : projects) {
+
+            System.out.println(
+                    "\nProject ID: " + project.getProjectId()
+            );
+
+            System.out.println(
+                    "Project: " + project.getProjectName()
+            );
+
+            System.out.println(
+                    "Category: " + project.getCategory()
+            );
+
+            System.out.println(
+                    "Status: " + project.getStatus()
+            );
+
+            System.out.println(
+                    "Description: " + project.getDescription()
+            );
         }
     }
 
     // ========================================================
-    // 6. ADDING A TASK TO AN EXISTING PROJECT
+    // 6. ADDING TASKS
     // ========================================================
 
     private void addTask() {
 
-        // ========== DECLARATIONS ==========
+        // ========== VALIDATION ==========
 
-        int projectId;
-        String taskName;
-        String description;
-        String result;
+        authorization.requirePermission(
+                Permission.RECORD_ASSESSMENT
+        );
 
-        // ========== PROCESSING ==========
+        // ========== INPUT ==========
 
-        viewProjects();
+        int projectId = readPositiveInt(
+                "Project ID: "
+        );
 
-        try {
+        String name = readText(
+                "Task name: "
+        );
 
-            System.out.print(
-                    "\nEnter the project ID number: ");
-
-            projectId = Integer.parseInt(
-                    input.nextLine().trim());
-
-            System.out.print("Task name: ");
-            taskName = input.nextLine();
-
-            System.out.print("Task description: ");
-            description = input.nextLine();
-
-            // I assign the task to the selected project.
-            // My service checks whether that project exists.
-            result = taskService.createTask(
-                    projectId,
-                    taskName,
-                    description
-            );
-
-            // ========== OUTPUT ==========
-
-            System.out.println(result);
-
-        } catch (NumberFormatException e) {
-
-            System.out.println(
-                    "Please enter a valid project ID.");
-        }
-    }
-
-    // ========================================================
-    // 7. VIEWING TASKS INSIDE A PROJECT
-    // ========================================================
-
-    private void viewTasks() {
-
-        // ========== DECLARATIONS ==========
-
-        int projectId;
+        String description = readText(
+                "Task description: "
+        );
 
         // ========== PROCESSING ==========
-
-        viewProjects();
-
-        try {
-
-            System.out.print(
-                    "\nEnter the project ID number: ");
-
-            projectId = Integer.parseInt(
-                    input.nextLine().trim());
-
-            // I display the work assigned to this project.
-            displayTasks(projectId);
-
-        } catch (NumberFormatException e) {
-
-            System.out.println(
-                    "Please enter a valid project ID.");
-
-        } catch (SQLException | IOException
-                 | IllegalArgumentException e) {
-
-            System.out.println(
-                    "Error viewing tasks: " + e.getMessage());
-        }
-    }
-
-    // ========================================================
-    // 8. DISPLAYING TASKS FOR A SELECTED PROJECT
-    // ========================================================
-
-    private void displayTasks(int projectId)
-            throws SQLException, IOException {
-
-        // ========== DECLARATIONS ==========
-
-        List<ProjectTask> tasks;
-
-        // ========== PROCESSING ==========
-
-        // I check that the project exists before
-        // displaying its tasks.
-        if (!projectService.projectExists(projectId)) {
-
-            System.out.println("Project not found.");
-            return;
-        }
-
-        tasks = taskService.getProjectTasks(projectId);
 
         System.out.println(
-                "\n========== PROJECT TASKS ==========");
+                taskService.createTask(
+                        projectId,
+                        name,
+                        description
+                )
+        );
+    }
 
-        System.out.println("Project ID: P-" + projectId);
+    // ========================================================
+    // 7. VIEWING TASKS
+    // ========================================================
+
+    private void viewTasks()
+            throws SQLException, IOException {
+
+        // ========== VALIDATION ==========
+
+        authorization.requirePermission(
+                Permission.VIEW_GRC_RECORDS
+        );
+
+        // ========== INPUT ==========
+
+        int projectId = readPositiveInt(
+                "Project ID: "
+        );
+
+        // ========== PROCESSING ==========
+
+        List<ProjectTask> tasks =
+                taskService.getProjectTasks(projectId);
 
         if (tasks.isEmpty()) {
 
             System.out.println(
-                    "No tasks have been added to this project.");
+                    "No tasks have been recorded for this project."
+            );
 
             return;
         }
@@ -347,171 +338,123 @@ public class ProjectWorkspaceMenu {
         for (ProjectTask task : tasks) {
 
             System.out.println(
-                    "\n--------------------------------------");
+                    "\nTask ID: " + task.getTaskId()
+            );
 
             System.out.println(
-                    "Task ID: T-" + task.getTaskId());
+                    "Task: " + task.getTaskName()
+            );
 
             System.out.println(
-                    "Task: " + task.getTaskName());
+                    "Status: " + task.getStatus()
+            );
 
             System.out.println(
-                    "Description: " + task.getDescription());
-
-            System.out.println(
-                    "Status: " + task.getStatus());
+                    "Description: " + task.getDescription()
+            );
         }
     }
 
     // ========================================================
-    // 9. UPDATING PROJECT TASK STATUS
+    // 8. CHANGING TASK STATUS
     // ========================================================
 
     private void updateTaskStatus() {
 
-        // ========== DECLARATIONS ==========
+        // ========== VALIDATION ==========
 
-        int projectId;
-        int taskId;
-        String statusChoice;
-        String newStatus;
-        String result;
+        authorization.requirePermission(
+                Permission.RECORD_ASSESSMENT
+        );
+
+        // ========== INPUT ==========
+
+        int projectId = readPositiveInt(
+                "Project ID: "
+        );
+
+        int taskId = readPositiveInt(
+                "Task ID: "
+        );
+
+        String status = readText(
+                "Status (Not Started/In Progress/Completed): "
+        );
 
         // ========== PROCESSING ==========
 
-        viewProjects();
-
-        try {
-
-            System.out.print(
-                    "\nEnter the project ID number: ");
-
-            projectId = Integer.parseInt(
-                    input.nextLine().trim());
-
-            if (!projectService.projectExists(projectId)) {
-
-                System.out.println("Project not found.");
-                return;
-            }
-
-            // I show the tasks so I can choose
-            // the correct task to update.
-            displayTasks(projectId);
-
-            System.out.print(
-                    "\nEnter the task ID number: ");
-
-            taskId = Integer.parseInt(
-                    input.nextLine().trim());
-
-            System.out.println("\nAvailable Task Statuses:");
-            System.out.println("1. Not Started");
-            System.out.println("2. In Progress");
-            System.out.println("3. Completed");
-
-            System.out.print("\nChoose the new status: ");
-            statusChoice = input.nextLine().trim();
-
-            // ========== VALIDATION ==========
-
-            // I convert the menu selection into
-            // a status supported by my database.
-            newStatus = switch (statusChoice) {
-
-                case "1" -> "Not Started";
-                case "2" -> "In Progress";
-                case "3" -> "Completed";
-                default -> null;
-            };
-
-            if (newStatus == null) {
-
-                System.out.println(
-                        "Invalid task status selection.");
-
-                return;
-            }
-
-            // ========== PROCESSING ==========
-
-            result = taskService.changeTaskStatus(
-                    projectId,
-                    taskId,
-                    newStatus
-            );
-
-            // ========== OUTPUT ==========
-
-            System.out.println(result);
-
-        } catch (NumberFormatException e) {
-
-            System.out.println(
-                    "Please enter valid ID numbers.");
-
-        } catch (SQLException | IOException e) {
-
-            System.out.println(
-                    "Error updating task: " + e.getMessage());
-        }
+        System.out.println(
+                taskService.changeTaskStatus(
+                        projectId,
+                        taskId,
+                        status
+                )
+        );
     }
 
     // ========================================================
-    // 10. VIEWING PROJECT COMPLETION PROGRESS
+    // 9. VIEWING PROJECT PROGRESS
     // ========================================================
 
-    private void viewProgress() {
+    private void viewProgress()
+            throws SQLException, IOException {
 
-        // ========== DECLARATIONS ==========
+        // ========== VALIDATION ==========
 
-        int projectId;
-        int progress;
+        authorization.requirePermission(
+                Permission.VIEW_GRC_RECORDS
+        );
 
-        // ========== PROCESSING ==========
+        // ========== INPUT ==========
 
-        viewProjects();
+        int projectId = readPositiveInt(
+                "Project ID: "
+        );
+
+        // ========== OUTPUT ==========
+
+        System.out.println(
+                "Project progress: "
+                + taskService.getProjectProgress(projectId)
+                + "%"
+        );
+    }
+
+    // ========================================================
+    // 10. READING TEXT INPUT
+    // ========================================================
+
+    private String readText(String message) {
+
+        System.out.print(message);
+
+        return input.nextLine().trim();
+    }
+
+    // ========================================================
+    // 11. READING POSITIVE NUMBERS
+    // ========================================================
+
+    private int readPositiveInt(String message) {
 
         try {
 
-            System.out.print(
-                    "\nEnter the project ID number: ");
-
-            projectId = Integer.parseInt(
-                    input.nextLine().trim());
-
-            // I calculate how many tasks are completed.
-            progress = taskService.getProjectProgress(
-                    projectId
+            int number = Integer.parseInt(
+                    readText(message)
             );
 
-            // ========== OUTPUT ==========
+            if (number > 0) {
 
-            System.out.println(
-                    "\n========== PROJECT PROGRESS ==========");
+                return number;
+            }
 
-            System.out.println(
-                    "Project ID: P-" + projectId);
+        } catch (NumberFormatException ignored) {
 
-            System.out.println(
-                    "Tasks completed: " + progress + "%");
-
-            // I remind myself that finishing tasks
-            // does not prove the quality of my assessment.
-            System.out.println(
-                    "Note: Progress measures completed tasks, "
-                    + "not assessment quality.");
-
-        } catch (NumberFormatException e) {
-
-            System.out.println(
-                    "Please enter a valid project ID.");
-
-        } catch (SQLException | IOException
-                 | IllegalArgumentException e) {
-
-            System.out.println(
-                    "Error viewing progress: " + e.getMessage());
+            // I reject input that is not a whole number.
         }
+
+        throw new IllegalArgumentException(
+                "Enter a positive number."
+        );
     }
 }
