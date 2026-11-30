@@ -83,6 +83,11 @@ public final class ProjectPdfExporter {
 
     static byte[] export(Project project, String author, com.bankguard.repository.ProjectWorkRepository.Work work)
             throws IOException {
+        return export(project, author, work, List.of());
+    }
+
+    static byte[] export(Project project, String author, com.bankguard.repository.ProjectWorkRepository.Work work,
+                         List<String> structured) throws IOException {
         if (project == null) throw new IllegalArgumentException("Project required");
         PdfDocument pdf = new PdfDocument();
         Canvas c = new Canvas(pdf);
@@ -135,6 +140,13 @@ public final class ProjectPdfExporter {
             for (int i = 0; i < answers.size(); i++) {
                 c.paragraph(assignment.prompts().get(i).question());
                 if (!answers.get(i).isBlank()) c.paragraph(answers.get(i));
+            }
+        }
+        if (!structured.isEmpty()) {
+            c.heading("STRUCTURED GRC WORKSPACE");
+            for (String section : structured) {
+                for (String paragraph : section.split("\\R")) c.paragraph(paragraph);
+                c.space(8);
             }
         }
         c.heading("RECORD AND ASSURANCE NOTES");

@@ -6,6 +6,7 @@ import com.bankguard.security.SessionManager;
 import com.bankguard.service.GrcProjectService;
 import com.bankguard.service.LearningAssignments;
 import com.bankguard.service.ProjectTaskService;
+import com.bankguard.service.StructuredWorkspace;
 import java.io.IOException;
 import java.sql.SQLException;
 import java.util.List;
@@ -42,12 +43,18 @@ final class PersonalWorkspacePage {
                         .append(esc(work.updatedAt() == null ? project.getCreatedAt() : work.updatedAt())).append("</li>");
             }
         }
+        var structured = new StructuredWorkspace(session).dashboard();
         return "<h1>Welcome, " + esc(username) + "</h1><div class='stat-grid'>"
                 + metric("Active projects", all.size() - completed)
                 + metric("Completed projects", completed)
                 + metric("Outstanding tasks", outstanding)
                 + metric("Task progress", total == 0 ? "—" : (100 * (total - outstanding) / total) + "%")
-                + "</div><section class='surface project-panel'><h2>Continue working</h2>"
+                + "</div><section class='surface project-panel'><h2>Private project activity</h2><div class='stat-grid'>"
+                + metric("Open findings",structured.openFindings()) + metric("High risks",structured.highRisks())
+                + metric("Evidence requests",structured.evidenceRequests()) + metric("Overdue actions",structured.overdue())
+                + metric("Pending reviews",structured.pendingReviews()) + metric("Scenarios started",structured.startedScenarios())
+                + metric("Submitted stages",structured.submittedStages())
+                + "</div></section><section class='surface project-panel'><h2>Continue working</h2>"
                 + (recent.isEmpty() ? "<p>Create a project to start recording your work.</p>" : "<ul>" + recent + "</ul>")
                 + "<a class='primary' href='/workspace/projects#new-project'>Create project</a></section>";
     }
@@ -78,6 +85,7 @@ final class PersonalWorkspacePage {
                     .append(" · ").append(tasks.getProjectProgress(id)).append("% of tasks complete</p><p>")
                     .append(esc(project.getDescription())).append("</p><a class='secondary' href='/exports/project.pdf?id=")
                     .append(id).append("'>Download PDF</a>");
+            page.append(" <a class='secondary' href='/project?id=").append(id).append("'>Open GRC workspace</a>");
             if (portfolio) {
                 page.append("<dl><dt>Skills</dt><dd>").append(esc(work.skills()))
                         .append("</dd><dt>Findings</dt><dd>").append(esc(work.findings()))

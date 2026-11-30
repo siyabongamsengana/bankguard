@@ -68,6 +68,7 @@ public class ProjectTaskRepository {
             stmt.setInt(1, projectId);
             stmt.setString(2, taskName);
             stmt.setString(3, description);
+            stmt.setInt(4, projectId);
 
             rowsInserted = stmt.executeUpdate();
         }

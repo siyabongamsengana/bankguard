@@ -384,6 +384,16 @@ public class DatabaseManager {
             ensureProjectOwnership(conn);
             executeSqlFile(conn, "/sql/migrations/v016_project_work.sql");
             executeSqlFile(conn, "/sql/migrations/v017_project_members.sql");
+            executeSqlFile(conn, "/sql/migrations/v018_workspace.sql");
+            executeSqlFile(conn, "/sql/migrations/v019_project_reviews.sql");
+            executeSqlFile(conn, "/sql/migrations/v020_scenario_selection.sql");
+            executeSqlFile(conn, "/sql/migrations/v021_project_documents.sql");
+            executeSqlFile(conn, "/sql/migrations/v022_project_lifecycle.sql");
+            executeSqlFile(conn, "/sql/migrations/v023_project_assignments.sql");
+            executeSqlFile(conn, "/sql/migrations/v024_risk_acceptance.sql");
+            executeSqlFile(conn, "/sql/migrations/v025_domain_registers.sql");
+            executeSqlFile(conn, "/sql/migrations/v026_review_file_grants.sql");
+            executeSqlFile(conn, "/sql/migrations/v027_simulation_attempts.sql");
 
             // I preserve my original fictional employee.
             addUserSql = SqlLoader.loadSql(ADD_USER_FILE);

@@ -10,4 +10,5 @@
 UPDATE grc_project_tasks
 SET status = ?
 WHERE task_id = ?
-  AND project_id = ?;
+  AND project_id = ?
+  AND project_id NOT IN (SELECT project_id FROM workspace_archived_projects);

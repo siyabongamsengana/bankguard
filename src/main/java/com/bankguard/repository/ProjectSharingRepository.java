@@ -57,6 +57,7 @@ public final class ProjectSharingRepository {
                 INSERT OR IGNORE INTO project_members (project_id, account_id)
                 SELECT p.project_id, a.account_id FROM grc_projects p, auth_accounts a
                 WHERE p.project_id=? AND p.owner_account_id=? AND a.username=?
+                    AND p.project_id NOT IN (SELECT project_id FROM workspace_archived_projects)
                     AND a.account_status='Active' AND a.account_id<>p.owner_account_id
                 """ : """
                 DELETE FROM project_members WHERE project_id IN (

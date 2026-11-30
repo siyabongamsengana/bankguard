@@ -23,3 +23,12 @@
 .showcase img { width: 14rem; max-width: 100%; }
 :focus-visible { outline: 2px solid #987545; outline-offset: 3px; }
 tr:target { background: #f6efdf; }
+
+.register-nav { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1rem 0; }
+.register-nav a { display: inline-block; padding: .5rem .7rem; border: 1px solid #d7dde1; border-radius: .25rem; color: #1d3c51; background: #fff; }
+.register-nav a[aria-current] { background: #1d3c51; color: #fff; border-color: #1d3c51; }
+.register-panel { min-width: 0; }
+.register-edit { display: grid; gap: .8rem; max-width: 56rem; }
+.register-edit button { justify-self: start; }
+.register-search { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-bottom: 1rem; }
+.record-narrative { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 75ch; }

@@ -48,6 +48,7 @@ public final class ProjectWorkRepository {
             try (var statement = db.prepareStatement("""
                     UPDATE grc_projects SET project_name=?, category=?, description=?, status=?
                     WHERE project_id=? AND owner_account_id=?
+                      AND project_id NOT IN (SELECT project_id FROM workspace_archived_projects)
                     """)) {
                 statement.setString(1, name);
                 statement.setString(2, category);
@@ -95,6 +96,7 @@ public final class ProjectWorkRepository {
                     updated_at, submitted_at)
                 SELECT project_id, ?, ?, datetime('now'), CASE WHEN ? THEN datetime('now') END
                 FROM grc_projects WHERE project_id=? AND owner_account_id=?
+                      AND project_id NOT IN (SELECT project_id FROM workspace_archived_projects)
                 ON CONFLICT(project_id) DO UPDATE SET assignment_key=excluded.assignment_key,
                     assignment_answers=excluded.assignment_answers, updated_at=excluded.updated_at,
                     submitted_at=excluded.submitted_at
