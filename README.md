@@ -6,17 +6,7 @@
 **Industry Focus:** Banking and Financial Services  
 **Specialisations:** Governance, Risk & Compliance (GRC) | IT Risk | Business Analysis | Information Security
 
----
 
-> **v1.4 verification notice (30 November 2026):** The updated source compiles with
-> Java 17, but the full Maven/JUnit suite has **not** been rerun successfully
-> against this integration candidate. A previous run of the older tests recorded
-> 111 tests, with 42 failures and 1 error, primarily due to calls to now-protected
-> service methods without authenticated sessions. Six legacy test classes have
-> since been adapted using *test-only* authenticated helpers, and new security
-> regression tests have been added. Passing status must be confirmed by Maven
-> before tagging v1.4. BankGuard remains a **local Java/SQLite application**,
-> not a public web service.
 
 
 ## 1. About BankGuard
