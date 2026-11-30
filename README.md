@@ -1,5 +1,5 @@
 # BankGuard
-### AI-Assisted Banking GRC & Business Analysis Learning Platform
+### Banking GRC & Business Analysis Learning Platform
 
 **Version:** 1.4 integration candidate — Authentication & Access Control  
 **Status:** Under verification (not released)  
