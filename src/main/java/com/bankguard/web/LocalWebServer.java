@@ -46,7 +46,7 @@ public final class LocalWebServer {
     private final String setupCsrf = token();
     private record BrowserSession(SessionManager manager, String csrf) { }
 
-    private static final String[] PAGES = {"overview", "cro", "risks", "controls", "assessments", "evidence", "findings", "remediation", "reviews", "projects", "audit", "people", "portfolio"};
+    private static final String[] PAGES = {"overview", "cro", "risks", "controls", "assessments", "evidence", "findings", "remediation", "reviews", "projects", "audit", "people", "portfolio", "learning"};
 
     public LocalWebServer(InetSocketAddress address) throws IOException {
         if (address.getAddress() == null || !address.getAddress().isLoopbackAddress())
@@ -74,7 +74,7 @@ public final class LocalWebServer {
             e.getResponseHeaders().set("X-Frame-Options", "DENY");
             e.getResponseHeaders().set("Referrer-Policy", "same-origin");
             e.getResponseHeaders().set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-            e.getResponseHeaders().set("Content-Security-Policy", "default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; form-action 'self'; connect-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+            e.getResponseHeaders().set("Content-Security-Policy", "default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; form-action 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'");
             String path = e.getRequestURI().getPath();
             String method = e.getRequestMethod();
             if ("GET".equals(method) && path.equals("/assets/app.css")) { asset(e, "web/app.css", "text/css; charset=UTF-8"); return; }
@@ -119,6 +119,47 @@ public final class LocalWebServer {
                 }
                 return;
             }
+            if (path.equals("/project-risk-acceptance") && ("GET".equals(method) || "POST".equals(method))) {
+                if (session == null) { redirect(e,"/login"); return; }
+                projectRiskAcceptance(e,session,"POST".equals(method));
+                return;
+            }
+            if (path.equals("/project-actions") && ("GET".equals(method) || "POST".equals(method))) {
+                if (session == null) { redirect(e,"/login"); return; }
+                projectActions(e,session,"POST".equals(method));
+                return;
+            }
+            if (path.equals("/project-lifecycle") && ("GET".equals(method) || "POST".equals(method))) {
+                if (session == null) { redirect(e,"/login"); return; }
+                projectLifecycle(e,session,"POST".equals(method));
+                return;
+            }
+            if (path.equals("/project-document") && ("GET".equals(method) || "POST".equals(method))) {
+                if (session == null) { redirect(e,"/login"); return; }
+                projectDocument(e,session,"POST".equals(method));
+                return;
+            }
+            if (path.equals("/project-evidence-upload") && "POST".equals(method)) {
+                if (session == null || !sameOrigin(e)
+                        || !session.csrf().equals(e.getRequestHeaders().getFirst("X-BankGuard-CSRF"))) {
+                    throw new SecurityException("Invalid upload token");
+                }
+                var fields=parseForm(e.getRequestURI().getRawQuery()==null ? "" : e.getRequestURI().getRawQuery());
+                int project=StructuredWorkspacePage.number(fields,"id",0);
+                new StructuredWorkspace(session.manager()).authorize(project);
+                if (!"application/octet-stream".equals(e.getRequestHeaders().getFirst("Content-Type"))) {
+                    throw new IllegalArgumentException("Unsupported upload type.");
+                }
+                byte[] bytes=e.getRequestBody().readNBytes(ProjectDocuments.MAX_FILE_BYTES+1);
+                try {
+                    new ProjectDocuments(session.manager()).attach(project,StructuredWorkspacePage.number(fields,"evidence",0),
+                            fields.getOrDefault("name",""),fields.getOrDefault("expiry",""),bytes);
+                    respond(e,201,"text/plain; charset=UTF-8","Attachment saved.");
+                } catch (IllegalArgumentException ex) {
+                    respond(e,400,"text/plain; charset=UTF-8",ex.getMessage());
+                }
+                return;
+            }
             if (path.equals("/project-review") && ("GET".equals(method) || "POST".equals(method))) {
                 if (session == null) { redirect(e, "/login"); return; }
                 projectReview(e,session,"POST".equals(method));
@@ -148,6 +189,122 @@ public final class LocalWebServer {
             // Browser users must never receive SQL details or stack traces.
             respond(e, 500, "text/plain; charset=UTF-8", "BankGuard could not process this request.");
         } finally { e.close(); }
+    }
+
+    private void projectRiskAcceptance(HttpExchange e,BrowserSession session,boolean save) throws IOException,SQLException {
+        var identity=session.manager().currentIdentity();
+        if (identity==null) throw new SecurityException("Authentication required");
+        String query=e.getRequestURI().getRawQuery();
+        var fields=save ? readForm(e) : parseForm(query==null ? "" : query);
+        int project=StructuredWorkspacePage.number(fields,"id",0);
+        var service=new ProjectRiskAcceptance(session.manager());
+        String error=null;
+        if (save) {
+            if (!sameOrigin(e) || !session.csrf().equals(fields.get("csrf"))) throw new SecurityException("Invalid form token");
+            int record=StructuredWorkspacePage.number(fields,"record",0);
+            String reason=fields.getOrDefault("reason","");
+            try {
+                switch (fields.getOrDefault("operation","")) {
+                    case "request" -> service.request(project,record,fields.getOrDefault("approver","").strip(),reason);
+                    case "withdraw" -> service.withdraw(project,record,reason);
+                    case "decide" -> service.decide(record,fields.getOrDefault("outcome",""),reason,
+                            fields.getOrDefault("conditions",""),fields.getOrDefault("reviewOn",""));
+                    default -> throw new IllegalArgumentException("Choose a risk acceptance action.");
+                }
+                redirect(e,"/project-risk-acceptance?id="+project);
+                return;
+            } catch (IllegalArgumentException ex) { error=ex.getMessage(); }
+        }
+        String body=ProjectRiskPage.render(service,project,session.csrf(),error);
+        html(e,error==null ? 200 : 400,shell("projects",body,identity.username(),session.csrf(),
+                new AuthorizationService(session.manager())));
+    }
+
+    private void projectActions(HttpExchange e,BrowserSession session,boolean save) throws IOException,SQLException {
+        var identity=session.manager().currentIdentity();
+        if (identity==null) throw new SecurityException("Authentication required");
+        String query=e.getRequestURI().getRawQuery();
+        var fields=save ? readForm(e) : parseForm(query==null ? "" : query);
+        int context=StructuredWorkspacePage.number(fields,"context",0);
+        var assignments=new ProjectAssignments(session.manager());
+        String error=null;
+        if (save) {
+            if (!sameOrigin(e) || !session.csrf().equals(fields.get("csrf"))) throw new SecurityException("Invalid form token");
+            int project=StructuredWorkspacePage.number(fields,"id",0);
+            int record=StructuredWorkspacePage.number(fields,"record",0);
+            String operation=fields.getOrDefault("operation","");
+            String note=fields.getOrDefault("note","");
+            try {
+                if (operation.equals("Assigned")) assignments.assign(project,record,fields.getOrDefault("assignee","").strip(),note);
+                else assignments.update(project,record,operation,note);
+                redirect(e,"/project-actions?context="+context);
+                return;
+            } catch (IllegalArgumentException ex) { error=ex.getMessage(); }
+        }
+        String body=ProjectAssignmentPage.render(assignments,context,session.csrf(),error);
+        html(e,error==null ? 200 : 400,shell("projects",body,identity.username(),session.csrf(),
+                new AuthorizationService(session.manager())));
+    }
+
+    private void projectLifecycle(HttpExchange e,BrowserSession session,boolean save) throws IOException,SQLException {
+        var identity=session.manager().currentIdentity();
+        if (identity==null) throw new SecurityException("Authentication required");
+        String query=e.getRequestURI().getRawQuery();
+        var fields=save ? readForm(e) : parseForm(query==null ? "" : query);
+        int project=StructuredWorkspacePage.number(fields,"id",0);
+        var lifecycle=new ProjectLifecycle(session.manager());
+        String error=null;
+        if (save) {
+            if (!sameOrigin(e) || !session.csrf().equals(fields.get("csrf"))) throw new SecurityException("Invalid form token");
+            String operation=fields.getOrDefault("operation","");
+            if (!List.of("archive","restore").contains(operation)) throw new IllegalArgumentException("Choose a lifecycle action.");
+            try {
+                lifecycle.change(project,operation.equals("archive"),fields.getOrDefault("reason",""));
+                redirect(e,"/project-lifecycle?id="+project);
+                return;
+            } catch (IllegalArgumentException ex) { error=ex.getMessage(); }
+        }
+        String body=ProjectLifecyclePage.render(lifecycle,project,session.csrf(),error);
+        html(e,error==null ? 200 : 400,shell("projects",body,identity.username(),session.csrf(),
+                new AuthorizationService(session.manager())));
+    }
+
+    private void projectDocument(HttpExchange e,BrowserSession session,boolean save) throws IOException,SQLException {
+        var identity=session.manager().currentIdentity();
+        if (identity==null) throw new SecurityException("Authentication required");
+        var fields=save ? readForm(e) : parseForm(e.getRequestURI().getRawQuery()==null ? "" : e.getRequestURI().getRawQuery());
+        int project=StructuredWorkspacePage.number(fields,"id",0);
+        int evidence=StructuredWorkspacePage.number(fields,"evidence",0);
+        var documents=new ProjectDocuments(session.manager());
+        var workspace=new StructuredWorkspace(session.manager());
+        workspace.authorize(project);
+        if (save) {
+            if (!sameOrigin(e) || !session.csrf().equals(fields.get("csrf"))) throw new SecurityException("Invalid form token");
+            switch (fields.getOrDefault("operation","")) {
+                case "snapshot" -> documents.snapshot(project,projectPdf(session,identity,project));
+                case "review" -> documents.review(project,StructuredWorkspacePage.number(fields,"file",0),
+                        fields.getOrDefault("verdict",""),fields.getOrDefault("reason",""));
+                default -> throw new IllegalArgumentException("Choose a document action");
+            }
+            redirect(e,"/project-document?id="+project+"&evidence="+evidence);
+            return;
+        }
+        if (fields.containsKey("file")) {
+            int id=StructuredWorkspacePage.number(fields,"file",0);
+            var file=documents.file(project,id);
+            sendDocument(e,"application/octet-stream","BankGuard-evidence-"+id+file.extension(),file.bytes());
+            return;
+        }
+        if (fields.containsKey("snapshot")) {
+            int id=StructuredWorkspacePage.number(fields,"snapshot",0);
+            sendDocument(e,"application/pdf","BankGuard-snapshot-"+id+".pdf",documents.snapshot(project,id).bytes());
+            return;
+        }
+        if (evidence!=0 && !workspace.detail(project,evidence).entry().kind().equals("evidence")) {
+            throw new IllegalArgumentException("Choose an evidence record.");
+        }
+        html(e,200,shell("projects",ProjectDocumentPage.render(documents,project,evidence,session.csrf()),
+                identity.username(),session.csrf(),new AuthorizationService(session.manager())));
     }
 
     private void projectReview(HttpExchange exchange,BrowserSession session,boolean save)
@@ -232,26 +389,37 @@ public final class LocalWebServer {
             respond(e,400,"text/plain; charset=UTF-8","Invalid project reference");
             return;
         }
-        try (Connection db = DatabaseManager.connect()) {
-            // Read the project and all of its tasks from one SQLite read transaction.
-            db.setAutoCommit(false);
-            ProjectPdfExporter.Project project = ProjectPdfExporter.load(db, projectId, identity.accountId());
-            if (project == null) {
+        try {
+            byte[] pdf=projectPdf(session,identity,projectId);
+            if (pdf==null) {
                 respond(e,404,"text/plain; charset=UTF-8","Project not found");
                 return;
             }
-            var work = new ProjectWorkRepository().find(db, identity.accountId(), projectId);
-            var structured = new StructuredWorkspace(session.manager()).report(db, projectId);
-            db.rollback();
-            byte[] pdf = ProjectPdfExporter.export(project, identity.username(), work, structured);
-            e.getResponseHeaders().set("Content-Type", "application/pdf");
-            e.getResponseHeaders().set("Content-Disposition", "attachment; filename=BankGuard-Project-" + projectId + ".pdf");
-            e.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
-            e.sendResponseHeaders(200, pdf.length);
-            try (java.io.OutputStream out = e.getResponseBody()) { out.write(pdf); }
+            sendDocument(e,"application/pdf","BankGuard-Project-"+projectId+".pdf",pdf);
         } catch (SQLException ex) {
             respond(e,500,"text/plain; charset=UTF-8","Unable to retrieve project report");
         }
+    }
+
+    private byte[] projectPdf(BrowserSession session, SessionManager.Identity identity,int projectId)
+            throws SQLException,IOException {
+        try (Connection db=DatabaseManager.connect()) {
+            db.setAutoCommit(false);
+            var project=ProjectPdfExporter.load(db,projectId,identity.accountId());
+            if (project==null) return null;
+            var work=new ProjectWorkRepository().find(db,identity.accountId(),projectId);
+            var structured=new StructuredWorkspace(session.manager()).report(db,projectId);
+            db.rollback();
+            return ProjectPdfExporter.export(project,identity.username(),work,structured);
+        }
+    }
+
+    private static void sendDocument(HttpExchange e,String type,String name,byte[] bytes) throws IOException {
+        e.getResponseHeaders().set("Content-Type",type);
+        e.getResponseHeaders().set("Content-Disposition","attachment; filename="+name);
+        e.getResponseHeaders().set("X-Content-Type-Options","nosniff");
+        e.sendResponseHeaders(200,bytes.length);
+        try (var out=e.getResponseBody()) { out.write(bytes); }
     }
 
     private void login(HttpExchange e) throws IOException {
@@ -467,6 +635,8 @@ public final class LocalWebServer {
             try (Connection db = DatabaseManager.connect()) {
                 if (page.equals("overview")) {
                     contents.append(PersonalWorkspacePage.overview(s.manager(), identity.username()));
+                } else if (page.equals("learning")) {
+                    contents.append(LearningDashboardPage.render(new StructuredWorkspace(s.manager())));
                 } else {
                     contents.append(content(db,page,auth,s.csrf()));
                 }
@@ -486,7 +656,7 @@ public final class LocalWebServer {
 
     private static boolean canOpen(String page, AuthorizationService auth) {
         return switch (page) {
-            case "overview", "projects", "portfolio" -> true;
+            case "overview", "projects", "portfolio", "learning" -> true;
             case "cro" -> auth.hasPermission(Permission.APPROVE_RISK_DECISION);
             case "people" -> auth.hasPermission(Permission.MANAGE_ACCOUNTS);
             case "audit" -> auth.hasPermission(Permission.MANAGE_ACCOUNTS)
@@ -710,11 +880,17 @@ public final class LocalWebServer {
         StringBuilder b=new StringBuilder(docHead("BankGuard · "+page));
         b.append("<div class='app-shell'><div class='mobile-shade' data-close-sidebar></div><aside class='sidebar' id='sidebar'><a class='side-brand' href='/workspace/overview'><img src='/assets/shield.png' alt='BankGuard shield logo'><span><strong>BankGuard</strong><small>GOVERNANCE PLATFORM</small></span></a><div class='side-rule'></div>");
         b.append("<nav aria-label='Primary navigation'><div class='nav-section'>WORKSPACE</div>");
-        String[] icons={"▦","◈","◇","▤","▥","▣","▧","↗","◉","▦","≡","♙","▤"};
-        String[] labels={"Overview","CRO dashboard","Risk register","Controls","Assessments","Evidence","Findings","Remediation","Reviews","Projects","Audit trail","People & access","Portfolio"};
+        String[] icons={"▦","◈","◇","▤","▥","▣","▧","↗","◉","▦","≡","♙","▤","◇"};
+        String[] labels={"Overview","CRO dashboard","Risk register","Controls","Assessments","Evidence","Findings","Remediation","Reviews","Projects","Audit trail","People & access","Portfolio","Learning"};
         for(int i=0;i<PAGES.length;i++){
             if (!canOpen(PAGES[i],auth)) continue;
             b.append("<a href='/workspace/").append(PAGES[i]).append("' class='nav-link ").append(page.equals(PAGES[i])?"current":"").append("' ").append(page.equals(PAGES[i])?"aria-current='page'":"").append("><span class='nav-icon' aria-hidden='true'>").append(icons[i]).append("</span>").append(labels[i]).append("</a>");
+        }
+        if (auth.hasPermission(Permission.APPROVE_RISK_DECISION)) {
+            b.append("<a class='nav-link' href='/project-risk-acceptance'>Assigned risk decisions</a>");
+        }
+        if (auth.hasPermission(Permission.MANAGE_REMEDIATION)) {
+            b.append("<a class='nav-link' href='/project-actions'>Assigned remediation</a>");
         }
         if (auth.hasPermission(Permission.VERIFY_REMEDIATION)) {
             b.append("<a class='nav-link' href='/project-review'>Assigned project reviews</a>");

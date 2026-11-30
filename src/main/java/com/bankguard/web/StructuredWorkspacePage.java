@@ -44,6 +44,7 @@ final class StructuredWorkspacePage {
                     .append(NAMES.get(section)).append("</a>");
         }
         html.append("<a href='/project-review?id=").append(project).append("'>Independent reviews</a>");
+        html.append("<a href='/project-lifecycle?id=").append(project).append("'>Project lifecycle</a>");
         html.append("</nav><section class='surface project-panel register-panel'><h2>").append(NAMES.get(tab)).append("</h2>");
         if (error != null) html.append("<p class='notice' role='alert'>").append(esc(error)).append("</p>");
         else if ("yes".equals(query.get("saved"))) html.append("<p class='notice notice-ok' role='status'>Saved.</p>");
@@ -58,7 +59,8 @@ final class StructuredWorkspacePage {
             case "tasks" -> html.append("<p>Use the existing task workspace to create tasks and update progress.</p><a class='secondary' href='/workspace/projects#project-")
                     .append(project).append("'>Open project tasks</a>");
             case "reports" -> html.append("<p>Reports include project details, tasks, structured records, related references and simulation responses.</p>")
-                    .append("<a class='secondary' href='/exports/project.pdf?id=").append(project).append("'>Download branded project report</a>");
+                    .append("<a class='secondary' href='/exports/project.pdf?id=").append(project).append("'>Download branded project report</a> <a class='secondary' href='/project-document?id=")
+                    .append(project).append("'>Report snapshots</a>");
             case "activity" -> {
                 var history = workspace.history(project, offset);
                 if (history.isEmpty()) html.append("<p>No revisions recorded on this page.</p>");
@@ -79,6 +81,14 @@ final class StructuredWorkspacePage {
     private static void register(StringBuilder html, StructuredWorkspace workspace, int project, String root, String tab,
                                  Map<String,String> query, String csrf, int page, int offset) throws SQLException {
         String path = root + "&amp;tab=" + tab;
+        if (tab.equals("risk")) {
+            html.append("<p><a class='secondary' href='/project-risk-acceptance?id=").append(project)
+                    .append("'>Request or monitor risk acceptance</a></p>");
+        }
+        if (tab.equals("remediation")) {
+            html.append("<p><a class='secondary' href='/project-actions?context=").append(project)
+                    .append("'>Assign and track remediation</a></p>");
+        }
         int record = number(query,"record",0);
         if (record != 0 || "yes".equals(query.get("new"))) {
             StructuredWorkspace.Detail detail = record == 0 ? null : workspace.detail(project,record);
@@ -92,6 +102,10 @@ final class StructuredWorkspacePage {
                 editor(html,project,tab,csrf,detail);
             }
             if (detail != null) {
+                if (tab.equals("evidence")) {
+                    html.append("<p><a class='secondary' href='/project-document?id=").append(project)
+                            .append("&amp;evidence=").append(record).append("'>Evidence attachments</a></p>");
+                }
                 links(html, root, "Related records", detail.links());
                 links(html, root, "Linked from", detail.backlinks());
             }

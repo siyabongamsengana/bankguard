@@ -20,7 +20,7 @@ public final class ProjectReviews {
     public record Review(int id, int project, int finding, int reviewer, String username,
                          String contents, String snapshot, String outcome, String reason,
                          String requested, String decided) {}
-    private record ReviewPackage(String revisionKey, String contents, List<String> actionOwners) {}
+    private record ReviewPackage(String revisionKey, String contents, List<String> actionOwners, List<Integer> assignedAccounts) {}
 
     private SessionManager.Identity identity() {
         var identity = session.currentIdentity();
@@ -36,7 +36,7 @@ public final class ProjectReviews {
             if (reviewer == owner) throw new IllegalArgumentException("Choose an independent reviewer other than yourself.");
             ReviewPackage records = reviewPackage(db,project,finding);
             String reviewerName = employeeName(db,reviewer);
-            if (records.actionOwners().stream().anyMatch(assignee -> username.equalsIgnoreCase(assignee) ||
+            if (records.assignedAccounts().contains(reviewer) || records.actionOwners().stream().anyMatch(assignee -> username.equalsIgnoreCase(assignee) ||
                     reviewerName.equalsIgnoreCase(assignee))) {
                 throw new IllegalArgumentException("Choose a reviewer other than a remediation assignee.");
             }
@@ -95,9 +95,16 @@ public final class ProjectReviews {
             }
             Review review = requireReview(db,id);
             requirePending(review);
+            ProjectLifecycle.requireActive(db,review.project());
             if (eligibleReviewer(db,actor.username()) != actor.accountId()) throw new SecurityException("Review permission required.");
-            if (outcome.equals("Verified") && !review.snapshot().equals(reviewPackage(db,review.project(),review.finding()).revisionKey())) {
-                throw new IllegalArgumentException("The finding package changed. Ask the owner for a new review.");
+            if (outcome.equals("Verified")) {
+                var current=reviewPackage(db,review.project(),review.finding());
+                if (current.assignedAccounts().contains(actor.accountId())) {
+                    throw new SecurityException("Remediation assignees cannot verify their own action.");
+                }
+                if (!review.snapshot().equals(current.revisionKey()) && !review.snapshot().equals(legacySnapshot(current.revisionKey()))) {
+                    throw new IllegalArgumentException("The finding package changed. Ask the owner for a new review.");
+                }
             }
             insertDecision(db,id,actor.accountId(),outcome,text);
             db.commit();
@@ -130,12 +137,13 @@ public final class ProjectReviews {
                 String key = reviewPackage(db,project,finding).revisionKey();
                 try (var q = db.prepareStatement("""
                         SELECT r.review_id FROM workspace_reviews r JOIN workspace_review_decisions d USING(review_id)
-                        WHERE r.project_id=? AND r.finding_id=? AND r.snapshot=? AND d.outcome='Verified'
+                        WHERE r.project_id=? AND r.finding_id=? AND (r.snapshot=? OR r.snapshot=?) AND d.outcome='Verified'
                           AND d.actor_id=r.reviewer_id AND d.actor_id<>r.requester_id ORDER BY r.review_id DESC LIMIT 1
                         """)) {
                     q.setInt(1,project);
                     q.setInt(2,finding);
                     q.setString(3,key);
+                    q.setString(4,legacySnapshot(key));
                     try (var row = q.executeQuery()) {
                         if (!row.next()) throw new IllegalArgumentException("A current independent verification is required.");
                         reviewId=row.getInt(1);
@@ -198,9 +206,17 @@ public final class ProjectReviews {
         for (Entry action : actions) {
             if (!action.status().equals("Implemented")) throw new IllegalArgumentException("Implement every linked action before review.");
             List<Entry> evidence = connected(db,project,action.id(),"evidence");
-            if (evidence.stream().noneMatch(item -> List.of("Collected","Reviewed").contains(item.status()))) {
-                throw new IllegalArgumentException("Link collected implementation evidence to every action.");
+            boolean currentEvidence=false;
+            for (Entry item : evidence) {
+                if (!List.of("Collected","Reviewed").contains(item.status())) continue;
+                var files=ProjectDocuments.evidence(db,project,item.id());
+                if (files.isEmpty() || files.stream().anyMatch(file -> !file.verdict().equals("Rejected") &&
+                        (file.expiry()==null || !java.time.LocalDate.parse(file.expiry()).isBefore(java.time.LocalDate.now())))) {
+                    currentEvidence=true;
+                    break;
+                }
             }
+            if (!currentEvidence) throw new IllegalArgumentException("Link current, collected implementation evidence to every action.");
             included.add(action);
             included.addAll(evidence);
         }
@@ -208,12 +224,29 @@ public final class ProjectReviews {
         included.addAll(connected(db,project,finding,"assessment"));
         var unique = included.stream().distinct().sorted(Comparator.comparingInt(Entry::id)).toList();
         StringBuilder text = new StringBuilder();
+        var fileKeys=new ArrayList<String>();
         for (Entry record : unique) {
             text.append(StructuredWorkspace.describe(record,StructuredWorkspace.readFields(db,project,record.id()))).append("\n\n");
+            if (record.kind().equals("evidence")) {
+                for (var file : ProjectDocuments.evidence(db,project,record.id())) {
+                    text.append("Attachment ").append(file.id()).append(" / ").append(file.name())
+                            .append(" / SHA-256 ").append(file.digest()).append(" / ").append(file.verdict()).append("\n");
+                    fileKeys.add(file.id()+":"+file.digest()+":"+file.verdict());
+                }
+            }
             if (text.length() > 1_000_000) throw new IllegalArgumentException("This finding's review package exceeds the supported size.");
         }
         String key = String.join(",",unique.stream().map(record -> record.id()+":"+record.revision()).toList());
-        return new ReviewPackage(key,text.toString(),actions.stream().map(Entry::owner).toList());
+        var assignees=new ArrayList<Integer>();
+        for (Entry action : actions) assignees.add(ProjectAssignments.current(db,project,action.id()));
+        return new ReviewPackage(key + "/assignees:" + assignees + (fileKeys.isEmpty() ? "" : "/files:" + fileKeys),text.toString(),
+                actions.stream().map(Entry::owner).toList(),assignees);
+    }
+
+    private static String legacySnapshot(String key) {
+        int boundary=key.indexOf("/assignees:");
+        String suffix=key.substring(boundary);
+        return suffix.matches("/assignees:\\[0(?:, 0)*\\]") ? key.substring(0,boundary) : "";
     }
 
     private static List<Entry> connected(Connection db,int project,int id,String kind) throws SQLException {

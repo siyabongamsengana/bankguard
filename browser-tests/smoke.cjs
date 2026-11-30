@@ -71,7 +71,7 @@ async function newPage(browser, options) {
   return page;
 }
 
-async function structuredSimulation(analyst, admin, reviewer) {
+async function structuredSimulation(analyst, admin, reviewer, ops, cro) {
   await workspace(analyst, 'projects', 'My projects');
   await form(analyst, '/actions/project', {
     name: 'PCI DSS simulation', category: 'PCI DSS Gap Analysis', description: 'Fictional payment network'
@@ -102,7 +102,7 @@ async function structuredSimulation(analyst, admin, reviewer) {
     assert.equal(opened.status(), 200);
     const data = { reference, title: 'Stage ' + (i + 1), status, related, narrative };
     if (tab === 'remediation') Object.assign(data, { owner: 'IT Operations', due: '2024-01-10' });
-    if (tab === 'risk') Object.assign(data, { likelihood: '4', impact: '5' });
+    if (tab === 'risk') Object.assign(data, { likelihood: '4', impact: '5', residualLikelihood: '2', residualImpact: '3' });
     if (tab === 'finding') {
       data.narrative += '\n' + 'Long-form assessment detail. '.repeat(150) + 'Narrative tail.';
       await analyst.getByText('Register-specific details', { exact: true }).click();
@@ -142,9 +142,45 @@ async function structuredSimulation(analyst, admin, reviewer) {
   await form(analyst, '/project', { reference: 'IMPLEMENTED-01', title: 'Implementation evidence',
     status: 'Collected', narrative: 'Fictional change and retest evidence: the rule was removed and the tested paths were blocked.', related: '5' });
   await analyst.getByText('Saved.', { exact: true }).waitFor();
+  await analyst.getByRole('link', { name: 'Evidence attachments', exact: true }).click();
+  await analyst.locator('input[type=file]').setInputFiles({
+    name: 'implementation.txt', mimeType: 'text/plain', buffer: Buffer.from('Retest evidence preserved.')
+  });
+  await analyst.getByRole('button', { name: 'Attach file', exact: true }).click();
+  await analyst.getByRole('heading', { name: 'implementation.txt', exact: true }).waitFor();
+  const fileLink = analyst.getByRole('link', { name: /Download attachment/ });
+  const fileUrl = new URL(await fileLink.getAttribute('href'), base).href;
+  assert.equal((await reviewer.request.get(fileUrl)).status(), 403);
+  const evidenceFile = await analyst.request.get(fileUrl);
+  assert.equal(await evidenceFile.text(), 'Retest evidence preserved.');
+  await analyst.getByText('Record owner assessment', { exact: true }).click();
+  await form(analyst, '/project-document', { verdict: 'Accepted', reason: 'Matches the simulation record.' }, 'Save assessment');
+  await analyst.getByText('Matches the simulation record.', { exact: true }).waitFor();
+
+  await analyst.goto(base + '/project-actions?context=' + project);
+  await form(analyst, '/project-actions', { record: '5', assignee: 'case-operations', note: 'Implement the approved corrective action.' });
+  await analyst.getByText('Implement the approved corrective action.', { exact: true }).waitFor();
+  await ops.goto(base + '/project-actions');
+  await ops.getByRole('heading', { name: 'Assigned remediation', exact: true }).waitFor();
+  await form(ops, '/project-actions', { note: 'Applied change and collected evidence.' });
+  await analyst.reload();
+  await analyst.getByText('Applied change and collected evidence.', { exact: true }).waitFor();
   await analyst.goto(address('remediation', '&record=5'));
   await form(analyst, '/project', { status: 'Implemented' });
   await analyst.getByText('Saved.', { exact: true }).waitFor();
+
+  const acceptanceUrl = base + '/project-risk-acceptance?id=' + project;
+  await analyst.goto(acceptanceUrl);
+  await form(analyst, '/project-risk-acceptance', { record: '3', approver: 'case-executive',
+    reason: 'Residual risk assessed after compensating controls.' }, 'Request acceptance');
+  await analyst.getByRole('heading', { name: /Risk 3 · Pending/ }).waitFor();
+  assert.equal((await reviewer.request.get(base + '/project-risk-acceptance')).status(), 403);
+  await cro.goto(base + '/project-risk-acceptance');
+  await form(cro, '/project-risk-acceptance', { outcome: 'Accepted', reason: 'Accept the residual exposure.',
+    conditions: 'Monitor exceptions and escalate changes.', reviewOn: new Date(Date.now() + 30 * 86400000).toISOString().slice(0,10) }, 'Submit decision');
+  await cro.getByRole('heading', { name: /Risk 3 · Accepted/ }).waitFor();
+  await analyst.goto(acceptanceUrl);
+  await analyst.getByText('Monitor exceptions and escalate changes.', { exact: true }).waitFor();
 
   const reviewUrl = base + '/project-review?id=' + project;
   assert.equal((await admin.request.get(reviewUrl)).status(), 403);
@@ -199,6 +235,7 @@ async function structuredSimulation(analyst, admin, reviewer) {
     const extracted = execFileSync(process.env.BANKGUARD_PDFTOTEXT, [await report.path(), '-'], { encoding: 'utf8' });
     assert.match(extracted, /UDB-GOV-008/);
     assert.match(extracted, /INDEPENDENT REVIEW/);
+    assert.match(extracted, /PROJECT RISK ACCEPTANCE/);
     assert.match(extracted, /Narrative tail/);
     assert.match(extracted, /An outdated firewall rule was left active/);
     assert.ok(extracted.split('\f').length > 2, 'Structured report spans multiple pages');
@@ -212,26 +249,94 @@ async function structuredSimulation(analyst, admin, reviewer) {
   await analyst.getByText(/Closed ·/).waitFor();
   await analyst.goto(address('simulation'));
   await analyst.getByText('9 of 9 stages saved.', { exact: true }).waitFor();
+  await analyst.goto(address('reports'));
+  await analyst.getByRole('link', { name: 'Report snapshots', exact: true }).click();
+  await form(analyst, '/project-document', {}, 'Save PDF snapshot');
+  const snapshotLink = analyst.getByRole('link', { name: /Download snapshot/ });
+  await snapshotLink.waitFor();
+  const snapshotUrl = new URL(await snapshotLink.getAttribute('href'), base).href;
+  const snapshot = await analyst.request.get(snapshotUrl);
+  assert.equal(snapshot.status(), 200);
+  assert.equal((await snapshot.body()).subarray(0,5).toString(), '%PDF-');
+  assert.equal((await admin.request.get(snapshotUrl)).status(), 403);
+  await analyst.goto(base + '/project-lifecycle?id=' + project);
+  await form(analyst, '/project-lifecycle', { reason: 'File the completed case.' }, 'Archive project');
+  await analyst.getByText(/Archived. Records and downloads/).waitFor();
+  const ownerToken = await analyst.locator('form[action="/logout"] [name=csrf]').inputValue();
+  const deniedEdit = await analyst.request.post(base + '/project', { form: {
+    id: project, tab: 'scope', reference: 'ARCH-1', title: 'Denied', narrative: 'Archived',
+    status: 'Active', csrf: ownerToken
+  } });
+  assert.equal(deniedEdit.status(), 400);
+  assert.match(await deniedEdit.text(), /Restore this archived project/);
+  assert.deepEqual(await (await analyst.request.get(snapshotUrl)).body(), await snapshot.body());
+  await form(analyst, '/project-lifecycle', { reason: 'Reopen workspace for acceptance testing.' }, 'Restore project');
+  await analyst.getByRole('button', { name: 'Archive project', exact: true }).waitFor();
   console.log('Structured PCI DSS simulation, verified closure, CSV, PDF, portfolio and owner isolation passed');
+}
+
+async function additionalScenarios(analyst) {
+  const scenarios = [
+    ['UDB-IT-001-v1', [['risk','Open'],['assessment','Inconclusive'],['decision','Documented']]],
+    ['UDB-CTL-001-v1', [['control','Active'],['assessment','Ineffective'],['finding','Open']]],
+    ['UDB-TPR-001-v1', [['scope','Active'],['evidence','Collected'],['risk','Open']]],
+    ['UDB-AI-001-v1', [['risk','Open'],['assessment','Inconclusive'],['decision','Documented']]],
+    ['UDB-BA-001-v1', [['scope','Active'],['control','Active'],['assessment','Inconclusive']]]
+  ];
+  for (const [key, stages] of scenarios) {
+    await workspace(analyst, 'projects', 'My projects');
+    await form(analyst, '/actions/project', { name: key, category: 'IT Risk Assessment', description: 'Fictional learning exercise' });
+    await analyst.locator('section.project-panel').filter({
+      has: analyst.getByRole('heading', { name: key, exact: true })
+    }).getByRole('link', { name: 'Open GRC workspace' }).click();
+    const id = new URL(analyst.url()).searchParams.get('id');
+    const screen = (tab, extra = '') => base + '/project?id=' + id + '&tab=' + tab + extra;
+    await analyst.goto(screen('simulation'));
+    await form(analyst, '/project?choose=yes', { scenario: key }, 'Choose scenario');
+    for (const [step, [kind, status]] of stages.entries()) {
+      await analyst.goto(screen(kind,'&new=yes'));
+      await form(analyst, '/project', { reference: 'STAGE-' + step, title: 'Stage ' + (step + 1),
+        narrative: 'Documented fictional assessment and supporting observations.', status,
+        related: step ? String(step) : '' });
+      await analyst.getByText('Saved.', { exact: true }).waitFor();
+      await analyst.goto(screen('simulation'));
+      await form(analyst, '/project', { record: String(step + 1),
+        response: 'Reviewed linked evidence and documented the rationale and remaining uncertainty.' });
+      await analyst.getByText((step + 1) + ' of 3 stages saved.', { exact: true }).waitFor();
+    }
+    await analyst.getByText(/Exercise complete/).waitFor();
+  }
+  console.log('All six simulation categories passed browser acceptance');
 }
 
 async function run() {
   const directory = await mkdtemp(join(tmpdir(), 'bankguard-browser-'));
   const database = join(directory, 'acceptance.db');
-  const server = spawn(java, ['-Dbankguard.db.url=jdbc:sqlite:' + database, '-cp',
-    join(root, 'target', 'classes') + delimiter + dependencies, 'com.bankguard.web.WebApp'],
-  { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
-  let serverOutput = '';
-  server.on('error', error => { serverOutput += error.message; });
-  server.stdout.on('data', data => { serverOutput += data; });
-  server.stderr.on('data', data => { serverOutput += data; });
+  let server;
   let browser;
-  try {
-    for (let attempt = 0; !serverOutput.includes('is running at') && attempt < 120; attempt++) {
+  async function startServer() {
+    server = spawn(java, ['-Dbankguard.db.url=jdbc:sqlite:' + database, '-cp',
+      join(root, 'target', 'classes') + delimiter + dependencies, 'com.bankguard.web.WebApp'],
+    { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    server.on('error', error => { output += error.message; });
+    server.stdout.on('data', data => { output += data; });
+    server.stderr.on('data', data => { output += data; });
+    for (let attempt = 0; !output.includes('is running at') && attempt < 120; attempt++) {
       if (server.exitCode !== null) break;
       await delay(100);
     }
-    assert.match(serverOutput, /is running at/, serverOutput);
+    assert.match(output, /is running at/, output);
+  }
+  async function stopServer() {
+    if (!server || server.exitCode !== null || server.signalCode !== null) return;
+    await new Promise(done => {
+      server.once('exit', done);
+      server.kill();
+    });
+  }
+  try {
+    await startServer();
     browser = await chromium.launch({
       executablePath: process.env.BANKGUARD_CHROMIUM || undefined
     });
@@ -407,17 +512,26 @@ async function run() {
     await analyst.goto(base + '/workspace/projects');
     await analyst.waitForURL('**/login');
     await signIn(analyst, 'case-analyst', passwordNext);
-    await structuredSimulation(analyst, admin, reviewer);
+    await structuredSimulation(analyst, admin, reviewer, ops, cro);
+    await additionalScenarios(analyst);
     await analyst.getByRole('button', { name: 'Sign out' }).click();
     await analyst.waitForURL('**/login');
     await analyst.goto(base + '/showcase');
     assert.equal(await analyst.getByText('Private assessment', { exact: true }).count(), 0);
+    await stopServer();
+    await startServer();
+    await signIn(analyst, 'case-analyst', passwordNext);
+    await workspace(analyst, 'learning', 'Learning dashboard');
+    assert.equal(await analyst.getByText('3 of 3 stages', { exact: true }).count(), 5);
+    await analyst.getByText('9 of 9 stages', { exact: true }).waitFor();
+    await workspace(analyst, 'portfolio', 'My portfolio');
+    await analyst.getByRole('heading', { name: 'PCI DSS simulation', exact: true }).waitFor();
+    console.log('Restart preserved learning and portfolio data');
     assert.deepEqual(errors, []);
     console.log('BankGuard Chromium acceptance passed: onboarding, projects, assignments, portfolio, PDF, role restrictions, GRC workflow, CRO reporting, session revocation, and mobile navigation.');
   } finally {
     if (browser) await browser.close();
-    server.kill();
-    await new Promise(done => server.exitCode !== null || server.signalCode !== null ? done() : server.once('exit', done));
+    await stopServer();
     await rm(directory, { recursive: true, force: true });
   }
 }

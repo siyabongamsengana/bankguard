@@ -12,4 +12,4 @@ INSERT INTO grc_project_tasks (
     task_name,
     description
 )
-VALUES (?, ?, ?);
+SELECT ?, ?, ? WHERE ? NOT IN (SELECT project_id FROM workspace_archived_projects);

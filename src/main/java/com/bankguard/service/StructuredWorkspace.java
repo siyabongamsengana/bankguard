@@ -85,6 +85,11 @@ public final class StructuredWorkspace {
 
     // An owner-scoped write obtains the SQLite write lock before reads used in a mutation.
     static void beginWrite(Connection db, int project, int account) throws SQLException {
+        lockProject(db,project,account);
+        ProjectLifecycle.requireActive(db,project);
+    }
+
+    static void lockProject(Connection db,int project,int account) throws SQLException {
         db.setAutoCommit(false);
         try (var query = db.prepareStatement("UPDATE grc_projects SET status=status WHERE project_id=? AND owner_account_id=?")) {
             query.setInt(1, project);
@@ -415,12 +420,33 @@ public final class StructuredWorkspace {
         }
     }
 
+    public record LearningProgress(int project,String name,String scenario,int submitted) {}
+
+    public List<LearningProgress> learningProgress() throws SQLException {
+        try (var db=DatabaseManager.connect(); var query=db.prepareStatement("""
+                SELECT p.project_id,p.project_name,coalesce(s.scenario,?),count(r.stage)
+                FROM grc_projects p LEFT JOIN workspace_scenario_selection s USING(project_id)
+                LEFT JOIN workspace_responses r ON r.project_id=p.project_id AND r.scenario=coalesce(s.scenario,?)
+                WHERE p.owner_account_id=? AND p.project_id NOT IN (SELECT project_id FROM workspace_archived_projects)
+                GROUP BY p.project_id ORDER BY p.project_id DESC LIMIT 100
+                """)) {
+            query.setString(1,WorkspaceScenario.KEY);
+            query.setString(2,WorkspaceScenario.KEY);
+            query.setInt(3,actor());
+            var result=new ArrayList<LearningProgress>();
+            try (var rows=query.executeQuery()) {
+                while (rows.next()) result.add(new LearningProgress(rows.getInt(1),rows.getString(2),rows.getString(3),rows.getInt(4)));
+            }
+            return result;
+        }
+    }
+
     public record Dashboard(int openFindings,int highRisks,int evidenceRequests,int overdue,
                             int pendingReviews,int submittedStages,int startedScenarios) {}
 
     public Dashboard dashboard() throws SQLException {
         try (var db=DatabaseManager.connect(); var query=db.prepareStatement("""
-                WITH owned AS (SELECT project_id FROM grc_projects WHERE owner_account_id=?)
+                WITH owned AS (SELECT project_id FROM grc_projects WHERE owner_account_id=? AND project_id NOT IN (SELECT project_id FROM workspace_archived_projects))
                 SELECT
                   (SELECT count(*) FROM workspace_records JOIN owned USING(project_id)
                     WHERE kind='finding' AND status NOT IN ('Draft','Closed')),
@@ -486,6 +512,7 @@ public final class StructuredWorkspace {
                 var links = related(db,project,entry.id(),false);
                 lines.add(describe(entry,readFields(db,project,entry.id())) + (links.isEmpty() ? "" : "\nRelated: " +
                         String.join(", ", links.stream().map(Entry::reference).toList())));
+                if (entry.kind().equals("evidence")) lines.addAll(ProjectDocuments.manifest(db,project,entry.id()));
             }
         }
         var scenario = scenario(db,project);
@@ -495,6 +522,11 @@ public final class StructuredWorkspace {
                     + "\n" + response.text() + "\n" + response.feedback());
         }
         lines.addAll(ProjectReviews.report(db,project));
+        lines.addAll(ProjectAssignments.report(db,project));
+        lines.addAll(ProjectRiskAcceptance.report(db,project));
+        for (var event : ProjectLifecycle.history(db,project)) {
+            lines.add("PROJECT " + (event.archived() ? "ARCHIVED" : "RESTORED") + " / " + event.time() + "\n" + event.reason());
+        }
         return lines;
     }
 

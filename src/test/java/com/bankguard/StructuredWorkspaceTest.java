@@ -5,6 +5,10 @@ import com.bankguard.security.SecuritySetup;
 import com.bankguard.security.SessionManager;
 import com.bankguard.service.GrcProjectService;
 import com.bankguard.service.ProjectReviews;
+import com.bankguard.service.ProjectDocuments;
+import com.bankguard.service.ProjectLifecycle;
+import com.bankguard.service.ProjectAssignments;
+import com.bankguard.service.ProjectRiskAcceptance;
 import com.bankguard.service.WorkspaceScenario;
 import com.bankguard.service.StructuredWorkspace;
 import com.bankguard.service.StructuredWorkspace.Entry;
@@ -185,6 +189,76 @@ public class StructuredWorkspaceTest {
         assertTrue(output.toString().contains("EX-1"));
         assertFalse(output.toString().contains("REQ-1"));
         assertThrows(SecurityException.class,() -> other.exportCsv(1,"finding",new java.io.StringWriter()));
+    }
+
+    @Test public void evidenceAndSnapshotsRemainPrivateAndImmutableAcrossArchiveAndRestore() throws Exception {
+        int evidence=workspace.save(1,entry("evidence","FILE-1","Collected","Reference"),List.of(),Map.of());
+        var owner=new ProjectDocuments(ownerSession);
+        var outsider=new ProjectDocuments(outsiderSession);
+        byte[] document="Evidence data".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        assertThrows(IllegalArgumentException.class,() -> owner.attach(1,evidence,"../escape.txt","",document));
+        assertThrows(IllegalArgumentException.class,() -> owner.attach(1,evidence,"mismatch.png","",document));
+        owner.attach(1,evidence,"evidence.txt","2025-12-01",document);
+        var metadata=owner.evidence(1,evidence).get(0);
+        assertEquals(64,metadata.digest().length());
+        assertEquals("2025-12-01",metadata.expiry());
+        assertArrayEquals(document,owner.file(1,metadata.id()).bytes());
+        assertThrows(SecurityException.class,() -> outsider.file(1,metadata.id()));
+        assertThrows(SecurityException.class,() -> owner.file(2,metadata.id()));
+        owner.review(1,metadata.id(),"Rejected","Outdated");
+        owner.review(1,metadata.id(),"Accepted","Historical context");
+        assertEquals(2,owner.reviews(1,metadata.id()).size());
+        assertEquals("Accepted",owner.evidence(1,evidence).get(0).verdict());
+        byte[] pdf="%PDF-test".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        owner.snapshot(1,pdf);
+        int snapshot=owner.snapshots(1).get(0).id();
+        var lifecycle=new ProjectLifecycle(ownerSession);
+        lifecycle.change(1,true,"File the completed assessment");
+        assertThrows(IllegalArgumentException.class,() -> owner.attach(1,evidence,"other.txt","",document));
+        assertThrows(IllegalArgumentException.class,() -> workspace.save(1,entry("finding","NO","Open","Archived"),List.of(),Map.of()));
+        assertArrayEquals(pdf,owner.snapshot(1,snapshot).bytes());
+        assertThrows(SecurityException.class,() -> outsider.snapshot(1,snapshot));
+        lifecycle.change(1,false,"Continue testing");
+        owner.attach(1,evidence,"second.txt","",document);
+        assertEquals(2,lifecycle.history(1).size());
+        assertEquals(2,owner.evidence(1,evidence).size());
+    }
+
+    @Test public void assignmentReplacesAccessAndRetainsProgressAndEscalationHistory() throws Exception {
+        WebAccountProvisioning.createEmployee(ownerSession,"Operations A","ops-first",PASSWORD.toCharArray(),"IT_OPERATIONS_MANAGER");
+        WebAccountProvisioning.createEmployee(ownerSession,"Operations B","ops-second",PASSWORD.toCharArray(),"IT_OPERATIONS_MANAGER");
+        var first=new ProjectAssignments(login("ops-first"));
+        var second=new ProjectAssignments(login("ops-second"));
+        var owner=new ProjectAssignments(ownerSession);
+        int action=workspace.save(1,new Entry(0,"remediation","ACT","Action","Implementation plan","IT","","2024-01-01",
+                "Planned",null,null,null,null,null,0,null),List.of(),Map.of());
+        owner.assign(1,action,"ops-first","Assign delivery");
+        first.update(1,action,"Progress","Work started");
+        owner.update(1,action,"Escalated","Overdue");
+        owner.assign(1,action,"ops-second","Handoff");
+        assertTrue(first.assignments(0).isEmpty());
+        assertThrows(SecurityException.class,() -> first.update(1,action,"Progress","Expired assignment"));
+        assertEquals(1,second.assignments(0).size());
+        assertEquals(4,owner.history(1).size());
+    }
+
+    @Test public void onlyNamedCroCanAcceptCurrentResidualRiskWithConditions() throws Exception {
+        WebAccountProvisioning.createEmployee(ownerSession,"Chief Risk Officer","risk-cro",PASSWORD.toCharArray(),"CRO");
+        var owner=new ProjectRiskAcceptance(ownerSession);
+        var cro=new ProjectRiskAcceptance(login("risk-cro"));
+        int risk=workspace.save(1,new Entry(0,"risk","RISK-1","Risk","Residual uncertainty","IT","",null,
+                "Open","High",4,5,2,3,0,null),List.of(),Map.of());
+        owner.request(1,risk,"risk-cro","Accept while monitoring compensating controls");
+        int request=cro.list(0).get(0).id();
+        String review=java.time.LocalDate.now().plusDays(1).toString();
+        assertThrows(SecurityException.class,() -> owner.decide(request,"Accepted","Reasons","Conditions",review));
+        assertThrows(IllegalArgumentException.class,() -> cro.decide(request,"Accepted","Reasons","",review));
+        cro.decide(request,"Accepted","Within appetite","Monitor incidents daily",review);
+        assertEquals("Accepted",owner.list(1).get(0).status());
+        var initial=workspace.detail(1,risk).entry();
+        workspace.save(1,new Entry(risk,"risk","RISK-1",initial.title(),"Revised impact","IT","",null,
+                "Open","High",4,5,3,3,initial.revision(),null),List.of(),Map.of());
+        assertEquals("Superseded by risk edit",owner.list(1).get(0).status());
     }
 
     private static Entry entry(String kind,String reference,String status,String narrative) {

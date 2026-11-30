@@ -83,3 +83,36 @@ document.querySelectorAll('input[type="password"]').forEach((field) => {
     toggle.setAttribute('aria-pressed', String(visible));
   });
 });
+
+for (const upload of document.querySelectorAll('[data-evidence-upload]')) {
+    upload.addEventListener('submit', async event => {
+        event.preventDefault();
+        const form = new FormData(upload);
+        const file = form.get('attachment');
+        const status = upload.querySelector('[data-upload-status]');
+        const button = upload.querySelector('button');
+        if (!(file instanceof File) || file.size < 1 || file.size > 4194304) {
+            status.textContent = 'Choose a file between 1 byte and 4 MiB.';
+            return;
+        }
+        const query = new URLSearchParams({
+            id: form.get('id'), evidence: form.get('evidence'), expiry: form.get('expiry'), name: file.name
+        });
+        button.disabled = true;
+        status.textContent = 'Uploading…';
+        try {
+            const response = await fetch('/project-evidence-upload?' + query, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/octet-stream', 'X-BankGuard-CSRF': form.get('csrf') },
+                body: file
+            });
+            if (response.status === 201) window.location.reload();
+            else status.textContent = response.status === 403 ? 'Upload denied. Sign in again if needed.'
+                : await response.text();
+        } catch {
+            status.textContent = 'Upload failed. Please retry.';
+        } finally {
+            button.disabled = false;
+        }
+    });
+}
